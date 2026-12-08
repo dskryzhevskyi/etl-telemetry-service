@@ -55,3 +55,18 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# JetBrains Rider
+.idea/
+*.sln.iml
+
+# Local app settings & secrets
+appsettings.*.local.json
+*.local.json
+.env.*
+!.env.example
+
+# Local DB dumps / large test artifacts
+*.dump
+*.sql.gz
+*.bak

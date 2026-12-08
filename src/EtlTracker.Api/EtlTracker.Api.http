@@ -1,0 +1,11 @@
+@EtlTracker.Api_HostAddress = http://localhost:5012
+
+GET {{EtlTracker.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{EtlTracker.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
