@@ -176,13 +176,14 @@ public sealed class EtlRunErrorRepository(NpgsqlDataSource dataSource) : IEtlErr
     private static RecordEtlErrorCommand NormalizeCommand(RecordEtlErrorCommand command)
     {
         var (payloadJson, wasTruncated) = PayloadTruncator.TruncateToUtf8Bytes(command.PayloadJson);
+        string normalizedPayload = string.IsNullOrWhiteSpace(payloadJson) ? "{}" : payloadJson;
         string contextJson = string.IsNullOrWhiteSpace(command.ContextJson) ? "{}" : command.ContextJson;
 
         return command with
         {
             Quarantine = command.Quarantine || command.RecordKey is not null,
             Truncated = command.Truncated || wasTruncated,
-            PayloadJson = payloadJson,
+            PayloadJson = normalizedPayload,
             ContextJson = contextJson
         };
     }
@@ -199,14 +200,8 @@ public sealed class EtlRunErrorRepository(NpgsqlDataSource dataSource) : IEtlErr
         parameters.Add("ErrorCode", command.ErrorCode, DbType.String);
         parameters.Add("ErrorMessage", command.ErrorMessage, DbType.String);
         parameters.Add("RecordKey", command.RecordKey, DbType.String);
-        parameters.Add("PayloadJson", new NpgsqlParameter("PayloadJson", NpgsqlDbType.Jsonb)
-        {
-            Value = command.PayloadJson
-        });
-        parameters.Add("ContextJson", new NpgsqlParameter("ContextJson", NpgsqlDbType.Jsonb)
-        {
-            Value = command.ContextJson
-        });
+        parameters.Add("PayloadJson", command.PayloadJson, DbType.String);
+        parameters.Add("ContextJson", command.ContextJson, DbType.String);
         return parameters;
     }
 }

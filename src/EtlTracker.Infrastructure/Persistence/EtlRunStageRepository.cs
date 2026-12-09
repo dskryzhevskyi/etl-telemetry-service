@@ -4,7 +4,6 @@ using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Models;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace EtlTracker.Infrastructure.Persistence;
 
@@ -44,6 +43,8 @@ public sealed class EtlRunStageRepository(NpgsqlDataSource dataSource) : IEtlSta
             );
             """;
 
+        var metricsJson = string.IsNullOrWhiteSpace(command.MetricsJson) ? "{}" : command.MetricsJson;
+
         var parameters = new DynamicParameters();
         parameters.Add("StageId", command.StageId, DbType.Guid);
         parameters.Add("RunId", command.RunId, DbType.Guid);
@@ -52,10 +53,7 @@ public sealed class EtlRunStageRepository(NpgsqlDataSource dataSource) : IEtlSta
         parameters.Add("Attempt", command.Attempt, DbType.Int32);
         parameters.Add("RetryCount", command.RetryCount, DbType.Int32);
         parameters.Add("StartedAt", command.StartedAt.UtcDateTime, DbType.DateTime);
-        parameters.Add("MetricsJson", new NpgsqlParameter("MetricsJson", NpgsqlDbType.Jsonb)
-        {
-            Value = string.IsNullOrWhiteSpace(command.MetricsJson) ? "{}" : command.MetricsJson
-        });
+        parameters.Add("MetricsJson", metricsJson, DbType.String);
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
@@ -80,6 +78,8 @@ public sealed class EtlRunStageRepository(NpgsqlDataSource dataSource) : IEtlSta
             WHERE stage_id = @StageId;
             """;
 
+        var metricsJson = string.IsNullOrWhiteSpace(command.MetricsJson) ? null : command.MetricsJson;
+
         var parameters = new DynamicParameters();
         parameters.Add("StageId", command.StageId, DbType.Guid);
         parameters.Add("FinalStatus", command.FinalStatus, DbType.String);
@@ -89,10 +89,7 @@ public sealed class EtlRunStageRepository(NpgsqlDataSource dataSource) : IEtlSta
         parameters.Add("RowsOut", command.RowsOut, DbType.Int64);
         parameters.Add("RowsFailed", command.RowsFailed, DbType.Int64);
         parameters.Add("RowsSkipped", command.RowsSkipped, DbType.Int64);
-        parameters.Add("MetricsJson", new NpgsqlParameter("MetricsJson", NpgsqlDbType.Jsonb)
-        {
-            Value = command.MetricsJson is null ? DBNull.Value : command.MetricsJson
-        });
+        parameters.Add("MetricsJson", metricsJson, DbType.String);
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));

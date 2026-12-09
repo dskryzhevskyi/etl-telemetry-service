@@ -4,7 +4,6 @@ using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Models;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace EtlTracker.Infrastructure.Persistence;
 
@@ -46,6 +45,8 @@ public sealed class EtlRunRepository(NpgsqlDataSource dataSource) : IEtlRunRepos
             );
             """;
 
+        var metadataJson = string.IsNullOrWhiteSpace(command.MetadataJson) ? "{}" : command.MetadataJson;
+
         var parameters = new DynamicParameters();
         parameters.Add("RunId", command.RunId, DbType.Guid);
         parameters.Add("PipelineName", command.PipelineName, DbType.String);
@@ -55,10 +56,7 @@ public sealed class EtlRunRepository(NpgsqlDataSource dataSource) : IEtlRunRepos
         parameters.Add("Environment", command.Environment, DbType.String);
         parameters.Add("StartedAt", command.StartedAt.UtcDateTime, DbType.DateTime);
         parameters.Add("TraceId", command.TraceId, DbType.String);
-        parameters.Add("MetadataJson", new NpgsqlParameter("MetadataJson", NpgsqlDbType.Jsonb)
-        {
-            Value = string.IsNullOrWhiteSpace(command.MetadataJson) ? "{}" : command.MetadataJson
-        });
+        parameters.Add("MetadataJson", metadataJson, DbType.String);
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
@@ -81,6 +79,8 @@ public sealed class EtlRunRepository(NpgsqlDataSource dataSource) : IEtlRunRepos
             WHERE run_id = @RunId;
             """;
 
+        var metadataJson = string.IsNullOrWhiteSpace(command.MetadataJson) ? null : command.MetadataJson;
+
         var parameters = new DynamicParameters();
         parameters.Add("RunId", command.RunId, DbType.Guid);
         parameters.Add("FinalStatus", command.FinalStatus, DbType.String);
@@ -88,10 +88,7 @@ public sealed class EtlRunRepository(NpgsqlDataSource dataSource) : IEtlRunRepos
         parameters.Add("RowsRead", command.RowsRead, DbType.Int64);
         parameters.Add("RowsWritten", command.RowsWritten, DbType.Int64);
         parameters.Add("RowsQuarantined", command.RowsQuarantined, DbType.Int64);
-        parameters.Add("MetadataJson", new NpgsqlParameter("MetadataJson", NpgsqlDbType.Jsonb)
-        {
-            Value = command.MetadataJson is null ? DBNull.Value : command.MetadataJson
-        });
+        parameters.Add("MetadataJson", metadataJson, DbType.String);
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));

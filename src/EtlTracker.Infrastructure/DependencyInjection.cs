@@ -1,4 +1,5 @@
-﻿using EtlTracker.Core.Abstractions;
+﻿using Dapper;
+using EtlTracker.Core.Abstractions;
 using EtlTracker.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -10,6 +11,8 @@ namespace EtlTracker.Infrastructure;
 /// </summary>
 public static class DependencyInjection
 {
+    private static int _typeHandlersRegistered;
+
     /// <summary>
     /// Registers <see cref="NpgsqlDataSource"/> and repository implementations for ETL telemetry tracking.
     /// </summary>
@@ -20,6 +23,11 @@ public static class DependencyInjection
         this IServiceCollection services,
         string connectionString)
     {
+        if (Interlocked.Exchange(ref _typeHandlersRegistered, 1) == 0)
+        {
+            SqlMapper.AddTypeHandler(new DateTimeOffsetTypeHandler());
+        }
+
         services.AddSingleton(_ =>
         {
             var builder = new NpgsqlDataSourceBuilder(connectionString);
