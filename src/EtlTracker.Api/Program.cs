@@ -1,6 +1,10 @@
+using System.Diagnostics;
 using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
+using EtlTracker.Core.Telemetry;
 using EtlTracker.Infrastructure;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +14,17 @@ var connectionString = builder.Configuration.GetConnectionString("TelemetryDb")
     ?? throw new InvalidOperationException("ConnectionStrings:TelemetryDb is not configured.");
 
 builder.Services.AddEtlTrackerInfrastructure(connectionString);
+
+builder.Services
+    .AddOpenTelemetry()
+    .WithTracing(tracing =>
+    {
+        tracing.AddSource(EtlTelemetry.SourceName);
+    })
+    .WithMetrics(metrics =>
+    {
+        metrics.AddMeter(EtlTelemetry.MeterName);
+    });
 
 var app = builder.Build();
 
@@ -26,8 +41,26 @@ app.MapPost("/api/runs", async (
     IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
 {
-    await runs.StartRunAsync(command, cancellationToken);
-    return Results.Created($"/api/runs/{command.RunId}", new { command.RunId });
+    using var activity = EtlTelemetry.StartRunActivity(
+        command.PipelineName,
+        command.SourceSystem,
+        command.Environment);
+
+    var effectiveCommand = string.IsNullOrWhiteSpace(command.TraceId) && activity is not null
+        ? command with { TraceId = activity.TraceId.ToString() }
+        : command;
+
+    await runs.StartRunAsync(effectiveCommand, cancellationToken);
+
+    EtlTelemetry.RunsStarted.Add(
+        1,
+        new TagList
+        {
+            { "etl.pipeline_name", effectiveCommand.PipelineName },
+            { "deployment.environment", effectiveCommand.Environment ?? "unknown" }
+        });
+
+    return Results.Created($"/api/runs/{effectiveCommand.RunId}", new { effectiveCommand.RunId });
 });
 
 app.MapPost("/api/runs/{runId:guid}/complete", async (
@@ -38,6 +71,14 @@ app.MapPost("/api/runs/{runId:guid}/complete", async (
 {
     var normalized = command.RunId == runId ? command : command with { RunId = runId };
     await runs.CompleteRunAsync(normalized, cancellationToken);
+
+    var durationMs = (normalized.FinishedAt - DateTimeOffset.UtcNow).TotalMilliseconds;
+    EtlTelemetry.RecordRunCompleted(
+        pipelineName: normalized.RunId.ToString("D"),
+        environment: null,
+        status: normalized.FinalStatus,
+        durationMs: Math.Max(0, durationMs));
+
     return Results.NoContent();
 });
 
@@ -58,7 +99,21 @@ app.MapPost("/api/runs/{runId:guid}/stages", async (
     CancellationToken cancellationToken) =>
 {
     var normalized = command.RunId == runId ? command : command with { RunId = runId };
+    using var activity = EtlTelemetry.StartStageActivity(
+        normalized.RunId,
+        normalized.StageName,
+        normalized.Attempt);
+
     await stages.StartStageAsync(normalized, cancellationToken);
+
+    EtlTelemetry.StagesStarted.Add(
+        1,
+        new TagList
+        {
+            { "etl.stage_name", normalized.StageName },
+            { "etl.attempt", normalized.Attempt }
+        });
+
     return Results.Created($"/api/runs/{runId}/stages/{normalized.StageId}", new { normalized.StageId });
 });
 
@@ -70,6 +125,13 @@ app.MapPost("/api/stages/{stageId:guid}/complete", async (
 {
     var normalized = command.StageId == stageId ? command : command with { StageId = stageId };
     await stages.CompleteStageAsync(normalized, cancellationToken);
+
+    EtlTelemetry.RecordStageCompleted(
+        pipelineName: "unknown",
+        stageName: normalized.StageId.ToString("D"),
+        status: normalized.FinalStatus,
+        durationMs: 0);
+
     return Results.NoContent();
 });
 
@@ -91,6 +153,13 @@ app.MapPost("/api/runs/{runId:guid}/errors", async (
 {
     var normalized = command.RunId == runId ? command : command with { RunId = runId };
     await errors.AddErrorAsync(normalized, cancellationToken);
+
+    EtlTelemetry.RecordError(
+        pipelineName: runId.ToString("D"),
+        severity: normalized.Severity,
+        quarantine: normalized.Quarantine,
+        truncated: normalized.Truncated);
+
     return Results.Accepted($"/api/runs/{runId}/errors");
 });
 
@@ -105,6 +174,16 @@ app.MapPost("/api/runs/{runId:guid}/errors/batch", async (
         .ToList();
 
     await errors.AddErrorsBatchAsync(normalized, cancellationToken);
+
+    foreach (var item in normalized)
+    {
+        EtlTelemetry.RecordError(
+            pipelineName: runId.ToString("D"),
+            severity: item.Severity,
+            quarantine: item.Quarantine,
+            truncated: item.Truncated);
+    }
+
     return Results.Accepted($"/api/runs/{runId}/errors", new { count = normalized.Count });
 });
 

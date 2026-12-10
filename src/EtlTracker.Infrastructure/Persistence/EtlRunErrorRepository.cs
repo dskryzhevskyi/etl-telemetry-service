@@ -2,6 +2,7 @@
 using Dapper;
 using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
+using EtlTracker.Core.Domain;
 using EtlTracker.Core.Models;
 using Npgsql;
 using NpgsqlTypes;
@@ -78,6 +79,8 @@ public sealed class EtlRunErrorRepository(NpgsqlDataSource dataSource) : IEtlErr
         IEnumerable<RecordEtlErrorCommand> commands,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(commands);
+
         var list = commands.ToList();
         if (list.Count == 0)
         {
@@ -175,16 +178,35 @@ public sealed class EtlRunErrorRepository(NpgsqlDataSource dataSource) : IEtlErr
 
     private static RecordEtlErrorCommand NormalizeCommand(RecordEtlErrorCommand command)
     {
-        var (payloadJson, wasTruncated) = PayloadTruncator.TruncateToUtf8Bytes(command.PayloadJson);
-        string normalizedPayload = string.IsNullOrWhiteSpace(payloadJson) ? "{}" : payloadJson;
-        string contextJson = string.IsNullOrWhiteSpace(command.ContextJson) ? "{}" : command.ContextJson;
+        ArgumentNullException.ThrowIfNull(command);
+
+        var errorCode = string.IsNullOrWhiteSpace(command.ErrorCode)
+            ? null
+            : command.ErrorCode.Trim();
+
+        var recordKey = string.IsNullOrWhiteSpace(command.RecordKey)
+            ? null
+            : command.RecordKey.Trim();
+
+        var severity = string.IsNullOrWhiteSpace(command.Severity)
+            ? EtlErrorSeverity.Error
+            : command.Severity.Trim();
+
+        var (truncatedPayload, payloadTruncated) = PayloadTruncator.TruncateToUtf8Bytes(command.PayloadJson);
+        var (truncatedContext, contextTruncated) = PayloadTruncator.TruncateToUtf8Bytes(command.ContextJson);
+
+        var normalizedPayload = string.IsNullOrWhiteSpace(truncatedPayload) ? "{}" : truncatedPayload;
+        var normalizedContext = string.IsNullOrWhiteSpace(truncatedContext) ? "{}" : truncatedContext;
 
         return command with
         {
-            Quarantine = command.Quarantine || command.RecordKey is not null,
-            Truncated = command.Truncated || wasTruncated,
+            Severity = severity,
+            Quarantine = command.Quarantine,
+            Truncated = command.Truncated || payloadTruncated || contextTruncated,
+            ErrorCode = errorCode,
+            RecordKey = recordKey,
             PayloadJson = normalizedPayload,
-            ContextJson = contextJson
+            ContextJson = normalizedContext
         };
     }
 
