@@ -70,3 +70,4 @@ appsettings.*.local.json
 *.dump
 *.sql.gz
 *.bak
+*.DotSettings.user
