@@ -3,8 +3,6 @@ using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Telemetry;
 using EtlTracker.Infrastructure;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,6 +32,32 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// Health
+app.MapGet("/health", async (
+    IEtlRunRepository runs,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        _ = await runs.GetByIdAsync(Guid.Empty, cancellationToken);
+
+        return Results.Ok(new
+        {
+            status = "Healthy",
+            database = "Reachable"
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new
+        {
+            status = "Unhealthy",
+            database = "Unreachable",
+            error = ex.Message
+        }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
 
 // Runs
 app.MapPost("/api/runs", async (
