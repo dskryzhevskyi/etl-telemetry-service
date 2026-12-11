@@ -3,6 +3,9 @@ using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Telemetry;
 using EtlTracker.Infrastructure;
+using Microsoft.AspNetCore.Http.Timeouts;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,7 +14,19 @@ builder.Services.AddOpenApi();
 var connectionString = builder.Configuration.GetConnectionString("TelemetryDb")
     ?? throw new InvalidOperationException("ConnectionStrings:TelemetryDb is not configured.");
 
+var defaultTimeoutSeconds = builder.Configuration.GetValue("RequestTimeouts:DefaultSeconds", 10);
+var healthTimeoutSeconds = builder.Configuration.GetValue("RequestTimeouts:HealthSeconds", 2);
+
 builder.Services.AddEtlTrackerInfrastructure(connectionString);
+
+builder.Services.AddRequestTimeouts(options =>
+{
+    options.DefaultPolicy = new RequestTimeoutPolicy
+    {
+        Timeout = TimeSpan.FromSeconds(defaultTimeoutSeconds),
+        TimeoutStatusCode = StatusCodes.Status504GatewayTimeout
+    };
+});
 
 builder.Services
     .AddOpenTelemetry()
@@ -32,6 +47,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseRequestTimeouts();
 
 // Health
 app.MapGet("/health", async (
@@ -48,6 +64,19 @@ app.MapGet("/health", async (
             database = "Reachable"
         });
     }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+    }
+    catch (OperationCanceledException)
+    {
+        return Results.Json(new
+        {
+            status = "Unhealthy",
+            database = "TimedOut",
+            error = "Database health check timed out."
+        }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
     catch (Exception ex)
     {
         return Results.Json(new
@@ -57,7 +86,7 @@ app.MapGet("/health", async (
             error = ex.Message
         }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
-});
+}).WithRequestTimeout(TimeSpan.FromSeconds(healthTimeoutSeconds));
 
 // Runs
 app.MapPost("/api/runs", async (
