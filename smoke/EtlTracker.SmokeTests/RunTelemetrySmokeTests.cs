@@ -15,6 +15,29 @@ public sealed class RunTelemetrySmokeTests
     };
 
     [Fact]
+    public async Task GetHealth_ReturnsOkAndHealthyStatus()
+    {
+        using var response = await HttpClient.GetAsync("health");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var jsonDoc = await JsonDocument.ParseAsync(
+            await response.Content.ReadAsStreamAsync());
+
+        var root = jsonDoc.RootElement;
+        Assert.Equal("Healthy", root.GetProperty("status").GetString());
+        Assert.Equal("Reachable", root.GetProperty("database").GetString());
+    }
+
+    [Fact]
+    public async Task GetRun_WhenRunDoesNotExist_ReturnsNotFound()
+    {
+        var missingRunId = Guid.NewGuid();
+
+        using var response = await HttpClient.GetAsync($"api/runs/{missingRunId}");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task PostRun_ThenGetRun_ReturnsCreatedAndPersistedData()
     {
         var runId = Guid.NewGuid();
