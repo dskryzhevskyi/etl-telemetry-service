@@ -24,9 +24,9 @@ A lightweight, production-ready telemetry service for tracking **ETL pipeline ru
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Worker["ETL Workers / Clients"] -->|HTTP JSON| Api["EtlTracker.Api<br/>Minimal API · JWT · Timeouts · ProblemDetails"]
-    Api --> Infra["EtlTracker.Infrastructure<br/>Dapper · BufferedErrorTracker · PayloadTruncator"]
+flowchart TD
+    Worker["ETL Workers / Clients"] -->|HTTP JSON| Api["EtlTracker.Api<br/>Minimal API · JWT<br/>Timeouts · ProblemDetails"]
+    Api --> Infra["EtlTracker.Infrastructure<br/>Dapper · BufferedErrorTracker<br/>PayloadTruncator"]
     Infra -->|Npgsql| Db[("PostgreSQL 19<br/>runs · stages · errors")]
     Api -.->|OTLP Traces & Metrics| Otel["OpenTelemetry Collector<br/>Jaeger / Grafana / Aspire"]
 ```
