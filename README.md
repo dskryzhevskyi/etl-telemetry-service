@@ -67,47 +67,47 @@ sequenceDiagram
 ## Data Model
 
 ```mermaid
-erDiagram
-    ETL_RUNS ||--o{ ETL_RUN_STAGES : "has stages"
-    ETL_RUNS ||--o{ ETL_RUN_ERRORS : "records errors"
-    ETL_RUN_STAGES ||--o{ ETL_RUN_ERRORS : "optional stage link"
-
-    ETL_RUNS {
-        uuid run_id PK
-        text pipeline_name
-        text source_system
-        text environment
-        text status
-        timestamptz started_at
-        timestamptz finished_at
-        bigint rows_read
-        bigint rows_written
-        bigint rows_quarantined
-        text trace_id
+classDiagram
+    class etl_runs {
+        +uuid run_id PK
+        +text pipeline_name
+        +text source_system
+        +text environment
+        +text status
+        +timestamptz started_at
+        +timestamptz finished_at
+        +bigint rows_read
+        +bigint rows_written
+        +bigint rows_quarantined
+        +text trace_id
     }
 
-    ETL_RUN_STAGES {
-        uuid stage_id PK
-        uuid run_id FK
-        text stage_name
-        int stage_order
-        int attempt
-        int retry_count
-        text status
-        bigint rows_in
-        bigint rows_out
+    class etl_run_stages {
+        +uuid stage_id PK
+        +uuid run_id FK
+        +text stage_name
+        +int stage_order
+        +int attempt
+        +int retry_count
+        +text status
+        +bigint rows_in
+        +bigint rows_out
     }
 
-    ETL_RUN_ERRORS {
-        bigint error_id PK
-        uuid run_id FK
-        uuid stage_id FK
-        text error_code
-        text severity
-        bool quarantine
-        bool truncated
-        jsonb payload_json
+    class etl_run_errors {
+        +bigint error_id PK
+        +uuid run_id FK
+        +uuid stage_id FK
+        +text error_code
+        +text severity
+        +bool quarantine
+        +bool truncated
+        +jsonb payload_json
     }
+
+    etl_runs "1" --> "0..*" etl_run_stages : has stages
+    etl_runs "1" --> "0..*" etl_run_errors : records errors
+    etl_run_stages "0..1" --> "0..*" etl_run_errors : optional stage
 ```
 
 ---
