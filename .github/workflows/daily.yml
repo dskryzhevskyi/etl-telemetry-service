@@ -54,8 +54,8 @@ jobs:
           echo "Changed files since $SINCE_ISO:"
           echo "$CHANGED_FILES"
 
-          # Run checks only when application code, SQL schema, smoke tests, or this workflow changed
-          if echo "$CHANGED_FILES" | grep -Eq '^(src/|sql/|smoke/|\.github/workflows/daily\.yml)'; then
+          # Run checks only when application code, SQL schema, smoke tests, Dockerfile, or compose file changed
+          if echo "$CHANGED_FILES" | grep -Eq '^(src/|sql/|smoke/|Dockerfile$|docker-compose\.ya?ml$|\.github/workflows/daily\.yml)'; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_run=false" >> "$GITHUB_OUTPUT"
@@ -71,21 +71,39 @@ jobs:
         if: steps.changes.outputs.should_run == 'true'
         run: dotnet restore smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
 
-      # Placeholder step: no PostgreSQL or EtlTracker.Api is started yet in this draft.
-      # Without a running API and database, smoke tests cannot verify live HTTP endpoints
-      # (POST /api/runs and GET /api/runs/{runId}) on the runner and will fail to connect.
-      # Replace this step with real environment startup (e.g., docker compose up -d --wait
-      # or starting PostgreSQL + EtlTracker.Api in the background and waiting for readiness).
-      - name: Start test environment (placeholder)
+      # Build and start PostgreSQL + EtlTracker.Api via Docker Compose with explicit DB credentials
+      # so healthchecks and ConnectionStrings__TelemetryDb resolve deterministically on the runner.
+      - name: Start test environment
         if: steps.changes.outputs.should_run == 'true'
         env:
+          POSTGRES_DB: etl_telemetry_smoke
+          POSTGRES_USER: smoke_user
+          POSTGRES_PASSWORD: smoke_password
+          POSTGRES_PORT: "5432"
+          API_PORT: "5012"
+          ASPNETCORE_ENVIRONMENT: Development
           SMOKE_BASE_URL: http://localhost:5012/
         run: |
-          echo "Placeholder only: PostgreSQL and EtlTracker.Api are not started here yet."
-          echo "Target SMOKE_BASE_URL=$SMOKE_BASE_URL"
+          docker compose up -d --build --wait
 
-      # Runs EtlTracker.SmokeTests against SMOKE_BASE_URL; requires the target API and DB
-      # to be up and reachable before this step executes.
+          # Poll the API endpoint until Kestrel inside the container is listening on port 5012
+          echo "Waiting for API at $SMOKE_BASE_URL..."
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "${SMOKE_BASE_URL}api/runs" || true)
+            if [ "$code" != "000" ]; then
+              echo "API responded with HTTP $code; ready for smoke tests."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "API did not become ready in time. Dumping compose status and logs:"
+              docker compose ps -a
+              docker compose logs --no-color
+              exit 1
+            fi
+            sleep 2
+          done
+
+      # Run smoke tests against the containerized API backed by PostgreSQL
       - name: Run smoke tests
         if: steps.changes.outputs.should_run == 'true'
         env:
@@ -95,9 +113,12 @@ jobs:
             --configuration Release \
             --no-restore
 
-      # Placeholder cleanup step: tear down containers, background API processes, or test DB
-      # state here (runs even if previous steps fail because of `if: always()`).
-      - name: Stop test environment (placeholder)
+      # Always dump logs on failure and remove containers, network, and anonymous/named volumes
+      - name: Stop test environment
         if: always() && steps.changes.outputs.should_run == 'true'
         run: |
-          echo "Placeholder only: add container/process cleanup here once environment startup is wired up."
+          if [ "${{ job.status }}" != "success" ]; then
+            echo "Job failed; dumping container logs:"
+            docker compose logs --no-color || true
+          fi
+          docker compose down -v --remove-orphans || true
