@@ -3,19 +3,26 @@ using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Telemetry;
 using EtlTracker.Infrastructure;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Timeouts;
+using Npgsql;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
 
 var connectionString = builder.Configuration.GetConnectionString("TelemetryDb")
     ?? throw new InvalidOperationException("ConnectionStrings:TelemetryDb is not configured.");
 
 var defaultTimeoutSeconds = builder.Configuration.GetValue("RequestTimeouts:DefaultSeconds", 10);
 var healthTimeoutSeconds = builder.Configuration.GetValue("RequestTimeouts:HealthSeconds", 2);
+var authEnabled = builder.Configuration.GetValue("Auth:Enabled", false);
+var httpsRedirectionEnabled = builder.Configuration.GetValue("HttpsRedirection:Enabled", false);
+var otlpEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
 
 builder.Services.AddEtlTrackerInfrastructure(connectionString);
 
@@ -28,28 +35,97 @@ builder.Services.AddRequestTimeouts(options =>
     };
 });
 
+if (authEnabled)
+{
+    var authority = builder.Configuration["Auth:Authority"]
+        ?? throw new InvalidOperationException("Auth:Authority is required when Auth:Enabled is true.");
+    var audience = builder.Configuration["Auth:Audience"]
+        ?? throw new InvalidOperationException("Auth:Audience is required when Auth:Enabled is true.");
+
+    builder.Services
+        .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.Authority = authority;
+            options.Audience = audience;
+            options.RequireHttpsMetadata = builder.Configuration.GetValue("Auth:RequireHttpsMetadata", true);
+        });
+
+    builder.Services.AddAuthorization();
+}
+
 builder.Services
     .AddOpenTelemetry()
     .WithTracing(tracing =>
     {
-        tracing.AddSource(EtlTelemetry.SourceName);
+        tracing
+            .AddSource(EtlTelemetry.SourceName)
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddNpgsql();
+
+        if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+        {
+            tracing.AddOtlpExporter();
+        }
     })
     .WithMetrics(metrics =>
     {
-        metrics.AddMeter(EtlTelemetry.MeterName);
+        metrics
+            .AddMeter(EtlTelemetry.MeterName)
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation();
+
+        if (!string.IsNullOrWhiteSpace(otlpEndpoint))
+        {
+            metrics.AddOtlpExporter();
+        }
     });
 
 var app = builder.Build();
+
+app.UseExceptionHandler(exceptionApp =>
+{
+    exceptionApp.Run(async context =>
+    {
+        var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+
+        var (statusCode, title) = exception switch
+        {
+            PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
+                => (StatusCodes.Status409Conflict, "Resource already exists."),
+            PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }
+                => (StatusCodes.Status404NotFound, "Referenced parent resource was not found."),
+            PostgresException { SqlState: PostgresErrorCodes.InvalidTextRepresentation }
+                => (StatusCodes.Status400BadRequest, "Invalid input format."),
+            ArgumentException
+                => (StatusCodes.Status400BadRequest, exception.Message),
+            _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred.")
+        };
+
+        await Results.Problem(title: title, statusCode: statusCode).ExecuteAsync(context);
+    });
+});
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+if (httpsRedirectionEnabled)
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseRequestTimeouts();
 
-// Health
+if (authEnabled)
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+
+// Health (always anonymous)
 app.MapGet("/health", async (
     IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
@@ -88,8 +164,14 @@ app.MapGet("/health", async (
     }
 }).WithRequestTimeout(TimeSpan.FromSeconds(healthTimeoutSeconds));
 
+var api = app.MapGroup("/api");
+if (authEnabled)
+{
+    api.RequireAuthorization();
+}
+
 // Runs
-app.MapPost("/api/runs", async (
+api.MapPost("/runs", async (
     StartEtlRunCommand command,
     IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
@@ -116,26 +198,32 @@ app.MapPost("/api/runs", async (
     return Results.Created($"/api/runs/{effectiveCommand.RunId}", new { effectiveCommand.RunId });
 });
 
-app.MapPost("/api/runs/{runId:guid}/complete", async (
+api.MapPost("/runs/{runId:guid}/complete", async (
     Guid runId,
     CompleteEtlRunCommand command,
     IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
 {
+    var existing = await runs.GetByIdAsync(runId, cancellationToken);
+    if (existing is null)
+    {
+        return Results.NotFound();
+    }
+
     var normalized = command.RunId == runId ? command : command with { RunId = runId };
     await runs.CompleteRunAsync(normalized, cancellationToken);
 
-    var durationMs = (normalized.FinishedAt - DateTimeOffset.UtcNow).TotalMilliseconds;
+    var durationMs = Math.Max(0, (normalized.FinishedAt - existing.StartedAt).TotalMilliseconds);
     EtlTelemetry.RecordRunCompleted(
-        pipelineName: normalized.RunId.ToString("D"),
-        environment: null,
+        pipelineName: existing.PipelineName,
+        environment: existing.Environment,
         status: normalized.FinalStatus,
-        durationMs: Math.Max(0, durationMs));
+        durationMs: durationMs);
 
     return Results.NoContent();
 });
 
-app.MapGet("/api/runs/{runId:guid}", async (
+api.MapGet("/runs/{runId:guid}", async (
     Guid runId,
     IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
@@ -145,7 +233,7 @@ app.MapGet("/api/runs/{runId:guid}", async (
 });
 
 // Stages
-app.MapPost("/api/runs/{runId:guid}/stages", async (
+api.MapPost("/runs/{runId:guid}/stages", async (
     Guid runId,
     StartEtlStageCommand command,
     IEtlStageRepository stages,
@@ -170,7 +258,7 @@ app.MapPost("/api/runs/{runId:guid}/stages", async (
     return Results.Created($"/api/runs/{runId}/stages/{normalized.StageId}", new { normalized.StageId });
 });
 
-app.MapPost("/api/stages/{stageId:guid}/complete", async (
+api.MapPost("/stages/{stageId:guid}/complete", async (
     Guid stageId,
     CompleteEtlStageCommand command,
     IEtlStageRepository stages,
@@ -181,14 +269,14 @@ app.MapPost("/api/stages/{stageId:guid}/complete", async (
 
     EtlTelemetry.RecordStageCompleted(
         pipelineName: "unknown",
-        stageName: normalized.StageId.ToString("D"),
+        stageName: "unknown",
         status: normalized.FinalStatus,
         durationMs: 0);
 
     return Results.NoContent();
 });
 
-app.MapGet("/api/runs/{runId:guid}/stages", async (
+api.MapGet("/runs/{runId:guid}/stages", async (
     Guid runId,
     IEtlStageRepository stages,
     CancellationToken cancellationToken) =>
@@ -198,7 +286,7 @@ app.MapGet("/api/runs/{runId:guid}/stages", async (
 });
 
 // Errors & Quarantine
-app.MapPost("/api/runs/{runId:guid}/errors", async (
+api.MapPost("/runs/{runId:guid}/errors", async (
     Guid runId,
     RecordEtlErrorCommand command,
     IEtlErrorRepository errors,
@@ -208,7 +296,7 @@ app.MapPost("/api/runs/{runId:guid}/errors", async (
     await errors.AddErrorAsync(normalized, cancellationToken);
 
     EtlTelemetry.RecordError(
-        pipelineName: runId.ToString("D"),
+        pipelineName: "unknown",
         severity: normalized.Severity,
         quarantine: normalized.Quarantine,
         truncated: normalized.Truncated);
@@ -216,7 +304,7 @@ app.MapPost("/api/runs/{runId:guid}/errors", async (
     return Results.Accepted($"/api/runs/{runId}/errors");
 });
 
-app.MapPost("/api/runs/{runId:guid}/errors/batch", async (
+api.MapPost("/runs/{runId:guid}/errors/batch", async (
     Guid runId,
     IReadOnlyList<RecordEtlErrorCommand> commands,
     IEtlErrorRepository errors,
@@ -231,7 +319,7 @@ app.MapPost("/api/runs/{runId:guid}/errors/batch", async (
     foreach (var item in normalized)
     {
         EtlTelemetry.RecordError(
-            pipelineName: runId.ToString("D"),
+            pipelineName: "unknown",
             severity: item.Severity,
             quarantine: item.Quarantine,
             truncated: item.Truncated);
@@ -240,7 +328,7 @@ app.MapPost("/api/runs/{runId:guid}/errors/batch", async (
     return Results.Accepted($"/api/runs/{runId}/errors", new { count = normalized.Count });
 });
 
-app.MapGet("/api/runs/{runId:guid}/errors", async (
+api.MapGet("/runs/{runId:guid}/errors", async (
     Guid runId,
     bool? quarantineOnly,
     IEtlErrorRepository errors,
