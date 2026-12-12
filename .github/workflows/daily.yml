@@ -1,0 +1,103 @@
+﻿name: Daily Smoke & Integration Checks
+
+on:
+  schedule:
+    # Run daily at 04:00 UTC (05:00 CET)
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force_run:
+        description: 'Run tests even if no changes were detected in the last 24 hours'
+        type: boolean
+        default: false
+
+jobs:
+  smoke-and-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check changes in last 24 hours
+        id: changes
+        run: |
+          FORCE="${{ inputs.force_run }}"
+          if [ "$FORCE" = "true" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            # Forced execution requested manually via workflow_dispatch
+            echo "Forced run requested via workflow_dispatch."
+            exit 0
+          fi
+
+          SINCE_ISO=$(date -u -d '24 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+          COMMITS=$(git rev-list --since="$SINCE_ISO" HEAD || true)
+
+          if [ -z "$COMMITS" ]; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            # Skip heavy environment startup when no commits happened in the last 24 hours
+            echo "No commits in the last 24 hours; skipping."
+            exit 0
+          fi
+
+          FIRST_COMMIT=$(echo "$COMMITS" | tail -n 1)
+          if git rev-parse --verify "${FIRST_COMMIT}^1" >/dev/null 2>&1; then
+            BASE_REF="${FIRST_COMMIT}^1"
+            CHANGED_FILES=$(git diff --name-only "$BASE_REF"..HEAD)
+          else
+            CHANGED_FILES=$(git show --pretty="" --name-only HEAD)
+          fi
+
+          echo "Changed files since $SINCE_ISO:"
+          echo "$CHANGED_FILES"
+
+          # Run checks only when application code, SQL schema, smoke tests, or this workflow changed
+          if echo "$CHANGED_FILES" | grep -Eq '^(src/|sql/|smoke/|\.github/workflows/daily\.yml)'; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup .NET
+        if: steps.changes.outputs.should_run == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore dependencies
+        if: steps.changes.outputs.should_run == 'true'
+        run: dotnet restore smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
+
+      # Placeholder step: no PostgreSQL or EtlTracker.Api is started yet in this draft.
+      # Without a running API and database, smoke tests cannot verify live HTTP endpoints
+      # (POST /api/runs and GET /api/runs/{runId}) on the runner and will fail to connect.
+      # Replace this step with real environment startup (e.g., docker compose up -d --wait
+      # or starting PostgreSQL + EtlTracker.Api in the background and waiting for readiness).
+      - name: Start test environment (placeholder)
+        if: steps.changes.outputs.should_run == 'true'
+        env:
+          SMOKE_BASE_URL: http://localhost:5012/
+        run: |
+          echo "Placeholder only: PostgreSQL and EtlTracker.Api are not started here yet."
+          echo "Target SMOKE_BASE_URL=$SMOKE_BASE_URL"
+
+      # Runs EtlTracker.SmokeTests against SMOKE_BASE_URL; requires the target API and DB
+      # to be up and reachable before this step executes.
+      - name: Run smoke tests
+        if: steps.changes.outputs.should_run == 'true'
+        env:
+          SMOKE_BASE_URL: http://localhost:5012/
+        run: |
+          dotnet test smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj \
+            --configuration Release \
+            --no-restore
+
+      # Placeholder cleanup step: tear down containers, background API processes, or test DB
+      # state here (runs even if previous steps fail because of `if: always()`).
+      - name: Stop test environment (placeholder)
+        if: always() && steps.changes.outputs.should_run == 'true'
+        run: |
+          echo "Placeholder only: add container/process cleanup here once environment startup is wired up."
