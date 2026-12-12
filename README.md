@@ -1,12 +1,12 @@
 # EtlTelemetryService
 
-![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml)
 ![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)
-![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-F5A800?logo=opentelemetry&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-0F766E.svg)
 
-A lightweight, production-ready telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 17**, and **OpenTelemetry**.
+A lightweight, production-ready telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 19**, and **OpenTelemetry**.
 
 ---
 
@@ -27,7 +27,7 @@ A lightweight, production-ready telemetry service for tracking **ETL pipeline ru
 flowchart LR
     Worker["ETL Workers / Clients"] -->|HTTP JSON| Api["EtlTracker.Api<br/>Minimal API · JWT · Timeouts · ProblemDetails"]
     Api --> Infra["EtlTracker.Infrastructure<br/>Dapper · BufferedErrorTracker · PayloadTruncator"]
-    Infra -->|Npgsql| Db[("PostgreSQL 17<br/>runs · stages · errors")]
+    Infra -->|Npgsql| Db[("PostgreSQL 19<br/>runs · stages · errors")]
     Api -.->|OTLP Traces & Metrics| Otel["OpenTelemetry Collector<br/>Jaeger / Grafana / Aspire"]
 ```
 
@@ -39,7 +39,7 @@ flowchart LR
 sequenceDiagram
     participant W as ETL Worker
     participant A as EtlTracker.Api
-    participant DB as PostgreSQL 17
+    participant DB as PostgreSQL 19
 
     W->>A: POST /api/runs (StartEtlRunCommand)
     A->>DB: INSERT etl_runs
@@ -116,19 +116,19 @@ classDiagram
 
 ```text
 .
-├── .github/workflows/          # CI (ci.yml) and scheduled checks (daily.yml)
-├── sql/                        # PostgreSQL schema (001_schema.sql, 002_comments.sql)
+├── .github/workflows/             # CI (ci.yml) and scheduled checks (daily.yml)
+├── sql/                           # PostgreSQL schema (001_schema.sql, 002_comments.sql)
 ├── src/
-│   ├── EtlTracker.Core/        # Domain models, commands, abstractions, OpenTelemetry meters/sources
+│   ├── EtlTracker.Core/           # Domain models, commands, abstractions, OpenTelemetry meters/sources
 │   ├── EtlTracker.Infrastructure/ # Dapper repositories, BufferedErrorTracker, PayloadTruncator
-│   ├── EtlTracker.Api/         # ASP.NET Core Minimal API host
-│   └── EtlTracker.SampleWorker/# Example worker demonstrating direct library usage
+│   ├── EtlTracker.Api/            # ASP.NET Core Minimal API host
+│   └── EtlTracker.SampleWorker/   # Example worker demonstrating direct library usage
 ├── tests/
-│   └── EtlTracker.Tests/       # Unit tests
+│   └── EtlTracker.Tests/          # Unit tests
 ├── integration/
 │   └── EtlTracker.IntegrationTests/ # Repository & buffering tests against PostgreSQL
 ├── smoke/
-│   └── EtlTracker.SmokeTests/  # End-to-end HTTP smoke tests against Docker Compose
+│   └── EtlTracker.SmokeTests/     # End-to-end HTTP smoke tests against Docker Compose
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
