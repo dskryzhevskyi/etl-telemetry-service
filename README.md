@@ -1,71 +1,233 @@
-# ETL Telemetry Service
+# EtlTelemetryService
 
-ETL execution telemetry and data-quarantine tracking service/library on **.NET 11**, **Dapper**, **Npgsql**, and **PostgreSQL** (`etl_telemetry` schema), with binary `COPY` batching, buffered error ingestion, and HTTP API endpoints.
+![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)
+![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-F5A800?logo=opentelemetry&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-0F766E.svg)
 
-## Repository Structure
+A lightweight, production-ready telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 17**, and **OpenTelemetry**.
+
+---
+
+## Key Features
+
+- **Full ETL Lifecycle Tracking:** Record pipeline runs (`Succeeded`, `Partial`, `Failed`), ordered stages with retry counts, and row-level metrics (`rows_read`, `rows_written`, `rows_quarantined`).
+- **Error Quarantine & Batching:** Isolate malformed records without aborting the entire pipeline, with `BufferedErrorTracker` for batch writes and `PayloadTruncator` to cap oversized JSON payloads.
+- **OpenTelemetry Observability:** Built-in tracing and metrics for ASP.NET Core, `HttpClient`, `Npgsql`, and custom `EtlTelemetry` spans/counters with conditional OTLP export (`OTEL_EXPORTER_OTLP_ENDPOINT`) and low-cardinality metric tags.
+- **Configurable JWT Security:** Optional JWT Bearer authentication (`Auth:Enabled`) protecting all `/api/*` endpoints while keeping `/health` anonymous for orchestrators.
+- **Production Resilience:** Consistent RFC 7807 `ProblemDetails` responses mapping PostgreSQL error states (`23505` -> `409`, `23503` -> `404`, `22P02` -> `400`) and configurable request timeouts.
+- **Three-Tier Test Pyramid:** Unit tests, PostgreSQL integration tests, and Docker Compose HTTP smoke tests wired into GitHub Actions CI.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Worker["ETL Workers / Clients"] -->|HTTP JSON| Api["EtlTracker.Api<br/>Minimal API · JWT · Timeouts · ProblemDetails"]
+    Api --> Infra["EtlTracker.Infrastructure<br/>Dapper · BufferedErrorTracker · PayloadTruncator"]
+    Infra -->|Npgsql| Db[("PostgreSQL 17<br/>runs · stages · errors")]
+    Api -.->|OTLP Traces & Metrics| Otel["OpenTelemetry Collector<br/>Jaeger / Grafana / Aspire"]
+```
+
+---
+
+## Run Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant W as ETL Worker
+    participant A as EtlTracker.Api
+    participant DB as PostgreSQL 17
+
+    W->>A: POST /api/runs (StartEtlRunCommand)
+    A->>DB: INSERT etl_runs
+    A-->>W: 201 Created (runId)
+
+    W->>A: POST /api/runs/{runId}/stages
+    A->>DB: INSERT etl_run_stages
+    A-->>W: 201 Created (stageId)
+
+    W->>A: POST /api/runs/{runId}/errors/batch
+    A->>DB: Batch INSERT etl_run_errors (quarantine)
+    A-->>W: 202 Accepted
+
+    W->>A: POST /api/stages/{stageId}/complete
+    A->>DB: UPDATE etl_run_stages
+    A-->>W: 204 No Content
+
+    W->>A: POST /api/runs/{runId}/complete
+    A->>DB: UPDATE etl_runs (Succeeded / Partial / Failed)
+    A-->>W: 204 No Content
+```
+
+---
+
+## Data Model
+
+```mermaid
+erDiagram
+    ETL_RUNS ||--o{ ETL_RUN_STAGES : "has stages"
+    ETL_RUNS ||--o{ ETL_RUN_ERRORS : "records errors"
+    ETL_RUN_STAGES ||--o{ ETL_RUN_ERRORS : "optional stage link"
+
+    ETL_RUNS {
+        uuid run_id PK
+        text pipeline_name
+        text source_system
+        text environment
+        text status
+        timestamptz started_at
+        timestamptz finished_at
+        bigint rows_read
+        bigint rows_written
+        bigint rows_quarantined
+        text trace_id
+    }
+
+    ETL_RUN_STAGES {
+        uuid stage_id PK
+        uuid run_id FK
+        text stage_name
+        int stage_order
+        int attempt
+        int retry_count
+        text status
+        bigint rows_in
+        bigint rows_out
+    }
+
+    ETL_RUN_ERRORS {
+        bigint error_id PK
+        uuid run_id FK
+        uuid stage_id FK
+        text error_code
+        text severity
+        bool quarantine
+        bool truncated
+        jsonb payload_json
+    }
+```
+
+---
+
+## Project Structure
 
 ```text
+.
+├── .github/workflows/          # CI (ci.yml) and scheduled checks (daily.yml)
+├── sql/                        # PostgreSQL schema (001_schema.sql, 002_comments.sql)
 ├── src/
-│   ├── EtlTracker.Core/             # Domain models, status/severity constants, contracts, and telemetry primitives
-│   ├── EtlTracker.Infrastructure/   # PostgreSQL repositories (Dapper + Npgsql), SQL schema, buffering, and truncation
-│   └── EtlTracker.Api/              # ASP.NET Core Web API host, endpoints, and observability wiring
-├── sql/
-│   ├── 001_schema.sql               # PostgreSQL schema and tables in `etl_telemetry`
-│   └── 002_comments.sql             # Database catalog comments
+│   ├── EtlTracker.Core/        # Domain models, commands, abstractions, OpenTelemetry meters/sources
+│   ├── EtlTracker.Infrastructure/ # Dapper repositories, BufferedErrorTracker, PayloadTruncator
+│   ├── EtlTracker.Api/         # ASP.NET Core Minimal API host
+│   └── EtlTracker.SampleWorker/# Example worker demonstrating direct library usage
 ├── tests/
-│   └── EtlTracker.Tests/            # Unit tests (xUnit)
+│   └── EtlTracker.Tests/       # Unit tests
 ├── integration/
-│   └── EtlTracker.IntegrationTests/ # Integration tests against PostgreSQL & hosted background services
+│   └── EtlTracker.IntegrationTests/ # Repository & buffering tests against PostgreSQL
 ├── smoke/
-│   └── EtlTracker.SmokeTests/       # End-to-end smoke tests against running API + PostgreSQL stack
-├── docker-compose.yml               # Local/CI stack (PostgreSQL 17 + EtlTracker.Api)
-└── .github/workflows/               # CI workflows (including daily integration and smoke checks)
+│   └── EtlTracker.SmokeTests/  # End-to-end HTTP smoke tests against Docker Compose
+├── Dockerfile
+├── docker-compose.yml
+├── .env.example
+└── LICENSE
 ```
 
-## Architecture & Key Components
+---
 
-* **`src/EtlTracker.Core`** — domain constants (`EtlRunStatus`, `EtlStageStatus`, `EtlErrorSeverity`), models (`EtlRun`, `EtlRunStage`, `EtlRunError`), commands (`StartEtlRunCommand`, `CompleteEtlRunCommand`, `StartEtlStageCommand`, `CompleteEtlStageCommand`, `RecordEtlErrorCommand`), and repository interfaces (`IEtlRunRepository`, `IEtlStageRepository`, `IEtlErrorRepository`).
-* **`src/EtlTracker.Infrastructure`** — Dapper + Npgsql repository implementations backed by `NpgsqlDataSource`, `PayloadTruncator` for safe UTF-8 byte-budget truncation into `jsonb`, binary `COPY` (`BeginBinaryImportAsync`) in `AddErrorsBatchAsync`, and `BufferedErrorTracker` (`Channel<T>` + `BackgroundService` + `PeriodicTimer`) with batching, periodic flushing, and shutdown draining.
-* **`src/EtlTracker.Api`** — ASP.NET Core Web API exposing run, stage, and error telemetry endpoints.
-* **`sql/`** — schema initialization (`001_schema.sql`) and comments (`002_comments.sql`) applied automatically on first PostgreSQL container startup via `/docker-entrypoint-initdb.d`.
+## HTTP API Endpoints
 
-## PostgreSQL Schema (`etl_telemetry`)
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/health` | Database connectivity check (always anonymous, 2s timeout) |
+| `POST` | `/api/runs` | Start a new ETL run and bind/generate `TraceId` |
+| `GET` | `/api/runs/{runId}` | Retrieve run details (`404` if not found) |
+| `POST` | `/api/runs/{runId}/complete` | Complete a run, record final status and duration |
+| `POST` | `/api/runs/{runId}/stages` | Start a pipeline stage with order and attempt number |
+| `GET` | `/api/runs/{runId}/stages` | List all stages for a run |
+| `POST` | `/api/stages/{stageId}/complete` | Complete a stage with row counters and retry count |
+| `POST` | `/api/runs/{runId}/errors` | Record a single system or quarantine error |
+| `POST` | `/api/runs/{runId}/errors/batch` | Batch-insert errors and quarantined records |
+| `GET` | `/api/runs/{runId}/errors?quarantineOnly=true` | List errors for a run with optional quarantine filter |
 
-* **`etl_runs`** — pipeline runs (`run_id`, `pipeline_name`, `source_system`, `tool_name`, `tool_version`, `environment`, `status`, `started_at`, `finished_at`, generated `duration_ms`, `rows_read`, `rows_written`, `rows_quarantined`, `trace_id`, `metadata`, `created_at`).
-* **`etl_run_stages`** — stage attempts per run (`stage_id`, `run_id`, `stage_name`, `stage_order`, `attempt`, `retry_count`, `status`, `started_at`, `finished_at`, generated `duration_ms`, `rows_in`, `rows_out`, `rows_failed`, `rows_skipped`, `metrics`, `created_at`), unique on `(run_id, stage_name, attempt)`.
-* **`etl_run_errors`** — runtime errors and quarantined source records (`error_id`, `run_id`, `stage_id`, `occurred_at`, `severity`, `quarantine`, `truncated`, `error_code`, `error_message`, `record_key`, `payload`, `context`).
+> In `Development`, OpenAPI schema is exposed at `/openapi/v1.json`. Ready-to-use requests are available in `src/EtlTracker.Api/EtlTracker.Api.http`.
 
-## Local Setup & Running Tests
+---
 
-### 1. Start PostgreSQL & API via Docker Compose
+## Quick Start (Docker Compose)
 
+1. **Create a local `.env` file** from the template:
+   ```bash
+   cp .env.example .env
+   ```
+
+2. **Start PostgreSQL and `EtlTracker.Api`:**
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+3. **Verify the service is healthy:**
+   ```bash
+   curl http://localhost:5012/health
+   ```
+   Expected response:
+   ```json
+   {
+     "status": "Healthy",
+     "database": "Reachable"
+   }
+   ```
+
+4. **Stop and clean up:**
+   ```bash
+   docker compose down -v --remove-orphans
+   ```
+
+---
+
+## Configuration
+
+All settings can be configured via `appsettings.json` or environment variables (see `.env.example`):
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `ConnectionStrings__TelemetryDb` | *(required)* | PostgreSQL connection string |
+| `RequestTimeouts__DefaultSeconds` | `10` | Default HTTP request timeout |
+| `RequestTimeouts__HealthSeconds` | `2` | `/health` endpoint timeout |
+| `HttpsRedirection__Enabled` | `false` | Enables HTTPS redirection middleware |
+| `Auth__Enabled` | `false` | Enables JWT Bearer authentication for `/api/*` |
+| `Auth__Authority` | `""` | OIDC/JWT issuer authority (required when `Auth__Enabled=true`) |
+| `Auth__Audience` | `""` | Expected JWT audience (required when `Auth__Enabled=true`) |
+| `Auth__RequireHttpsMetadata` | `true` | Require HTTPS for OIDC discovery metadata |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | *(unset)* | Enables OTLP trace & metric export when set (e.g. `http://localhost:4317`) |
+
+---
+
+## Running Tests
+
+### Unit Tests
 ```bash
-export POSTGRES_DB=etl_telemetry_smoke
-export POSTGRES_USER=smoke_user
-export POSTGRES_PASSWORD=smoke_password
-export POSTGRES_PORT=55432
-export API_PORT=5012
-export SMOKE_BASE_URL=http://localhost:5012/
-
-docker compose up -d --build --wait
-```
-
-### 2. Run Test Suites
-
-```bash
-# Unit tests
 dotnet test tests/EtlTracker.Tests/EtlTracker.Tests.csproj
-
-# Integration tests (requires PostgreSQL initialized with sql/001_schema.sql)
-export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=55432;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password"
-dotnet test integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj
-
-# Smoke tests (requires running API)
-dotnet test smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
 ```
 
-### 3. Tear Down Environment
-
+### Integration Tests (requires running PostgreSQL)
 ```bash
+export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=5433;Database=etl_telemetry_dev;Username=postgres;Password=change_me"
+dotnet test integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj
+```
+
+### Smoke Tests (against Docker Compose)
+```bash
+docker compose up -d --build --wait
+export SMOKE_BASE_URL="http://localhost:5012/"
+dotnet test smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
 docker compose down -v --remove-orphans
 ```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
