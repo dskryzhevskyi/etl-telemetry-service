@@ -15,6 +15,14 @@ jobs:
   smoke-and-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      POSTGRES_DB: etl_telemetry_smoke
+      POSTGRES_USER: smoke_user
+      POSTGRES_PASSWORD: smoke_password
+      POSTGRES_PORT: "5432"
+      API_PORT: "5012"
+      ASPNETCORE_ENVIRONMENT: Development
+      SMOKE_BASE_URL: http://localhost:5012/
 
     steps:
       - name: Checkout repository
@@ -77,14 +85,6 @@ jobs:
       # so healthchecks and ConnectionStrings__TelemetryDb resolve deterministically on the runner.
       - name: Start test environment
         if: steps.changes.outputs.should_run == 'true'
-        env:
-          POSTGRES_DB: etl_telemetry_smoke
-          POSTGRES_USER: smoke_user
-          POSTGRES_PASSWORD: smoke_password
-          POSTGRES_PORT: "5432"
-          API_PORT: "5012"
-          ASPNETCORE_ENVIRONMENT: Development
-          SMOKE_BASE_URL: http://localhost:5012/
         run: |
           docker compose up -d --build --wait
 
@@ -118,8 +118,6 @@ jobs:
       # Run smoke tests against the containerized API backed by PostgreSQL
       - name: Run smoke tests
         if: steps.changes.outputs.should_run == 'true'
-        env:
-          SMOKE_BASE_URL: http://localhost:5012/
         run: |
           dotnet test smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj \
             --configuration Release \
