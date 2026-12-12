@@ -77,6 +77,7 @@ public sealed class BufferedErrorTracker : BackgroundService, IBufferedErrorTrac
     {
         var batch = new List<RecordEtlErrorCommand>(_options.BatchSize);
         using var flushTimer = new PeriodicTimer(_options.FlushInterval);
+        Task<bool>? timerTask = null;
 
         try
         {
@@ -94,7 +95,7 @@ public sealed class BufferedErrorTracker : BackgroundService, IBufferedErrorTrac
                 }
 
                 var waitToReadTask = _channel.Reader.WaitToReadAsync(stoppingToken).AsTask();
-                var timerTask = flushTimer.WaitForNextTickAsync(stoppingToken).AsTask();
+                timerTask ??= flushTimer.WaitForNextTickAsync(stoppingToken).AsTask();
 
                 var completed = await Task.WhenAny(waitToReadTask, timerTask);
 
@@ -109,6 +110,8 @@ public sealed class BufferedErrorTracker : BackgroundService, IBufferedErrorTrac
                 else
                 {
                     var tick = await timerTask;
+                    timerTask = null;
+
                     if (tick && batch.Count > 0)
                     {
                         await FlushBatchAsync(batch, stoppingToken);
@@ -122,6 +125,15 @@ public sealed class BufferedErrorTracker : BackgroundService, IBufferedErrorTrac
         }
         finally
         {
+            if (timerTask is not null)
+            {
+                _ = timerTask.ContinueWith(
+                    static t => _ = t.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+
             _channel.Writer.TryComplete();
             await DrainRemainingAsync(batch);
         }

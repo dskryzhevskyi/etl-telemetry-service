@@ -54,8 +54,8 @@ jobs:
           echo "Changed files since $SINCE_ISO:"
           echo "$CHANGED_FILES"
 
-          # Run checks only when application code, SQL schema, smoke tests, Dockerfile, or compose file changed
-          if echo "$CHANGED_FILES" | grep -Eq '^(src/|sql/|smoke/|Dockerfile$|docker-compose\.ya?ml$|\.github/workflows/daily\.yml)'; then
+          # Run checks only when application code, SQL schema, tests, Dockerfile, or compose file changed
+          if echo "$CHANGED_FILES" | grep -Eq '^(src/|sql/|smoke/|integration/|Dockerfile$|docker-compose\.ya?ml$|\.github/workflows/daily\.yml)'; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_run=false" >> "$GITHUB_OUTPUT"
@@ -69,7 +69,9 @@ jobs:
 
       - name: Restore dependencies
         if: steps.changes.outputs.should_run == 'true'
-        run: dotnet restore smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
+        run: |
+          dotnet restore smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
+          dotnet restore integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj
 
       # Build and start PostgreSQL + EtlTracker.Api via Docker Compose with explicit DB credentials
       # so healthchecks and ConnectionStrings__TelemetryDb resolve deterministically on the runner.
@@ -102,6 +104,16 @@ jobs:
             fi
             sleep 2
           done
+
+      # Run integration tests directly against PostgreSQL inside the compose network
+      - name: Run integration tests
+        if: steps.changes.outputs.should_run == 'true'
+        env:
+          ETL_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password
+        run: |
+          dotnet test integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj \
+            --configuration Release \
+            --no-restore
 
       # Run smoke tests against the containerized API backed by PostgreSQL
       - name: Run smoke tests
