@@ -56,6 +56,11 @@ CodeCoverage/
 TestResult.xml
 nunit-*.xml
 
+# Visual Studio
+.vs/
+*.user
+*.suo
+
 # JetBrains Rider
 .idea/
 *.sln.iml
