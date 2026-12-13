@@ -1,27 +1,214 @@
-@EtlTracker.Api_HostAddress = http://localhost:5012
-@RunId = 11111111-1111-1111-1111-111111111111
+@Host = http://localhost:5012
+@JwtToken =
 
-GET {{EtlTracker.Api_HostAddress}}/health
+### 1. Health Check (200 OK)
+GET {{Host}}/health
 Accept: application/json
 
-###
-
-GET {{EtlTracker.Api_HostAddress}}/openapi/v1.json
+### 2. OpenAPI Spec (200 OK in Development)
+GET {{Host}}/openapi/v1.json
 Accept: application/json
 
-###
-
-POST {{EtlTracker.Api_HostAddress}}/api/runs
+### 3. Start ETL Run (201 Created)
+< {%
+    client.global.set("runId", $uuid);
+    client.global.set("startedAt", new Date().toISOString());
+%}
+POST {{Host}}/api/runs
 Content-Type: application/json
+# Authorization: Bearer {{JwtToken}}
 
 {
-  "runId": "{{RunId}}",
-  "pipelineName": "manual-http-test",
-  "sourceSystem": "http-client",
-  "environment": "Development"
+  "runId": "{{runId}}",
+  "pipelineName": "catalog_import",
+  "sourceSystem": "manual-http-client",
+  "toolName": "EtlTracker.HttpClient",
+  "toolVersion": "1.0.0",
+  "environment": "dev",
+  "startedAt": "{{startedAt}}",
+  "metadataJson": "{\"triggeredBy\":\"manual\"}"
 }
 
-###
+> {%
+    client.test("Status is 201 Created", () => {
+        client.assert(response.status === 201, `Expected 201, got ${response.status}`);
+    });
+    if (response.body && response.body.runId) {
+        client.global.set("runId", response.body.runId);
+    }
+%}
 
-GET {{EtlTracker.Api_HostAddress}}/api/runs/{{RunId}}
+### 4. Start Stage (201 Created)
+< {%
+    client.global.set("stageId", $uuid);
+    client.global.set("stageStartedAt", new Date().toISOString());
+%}
+POST {{Host}}/api/runs/{{runId}}/stages
+Content-Type: application/json
+# Authorization: Bearer {{JwtToken}}
+
+{
+  "stageId": "{{stageId}}",
+  "runId": "{{runId}}",
+  "stageName": "parse",
+  "stageOrder": 1,
+  "attempt": 1,
+  "retryCount": 0,
+  "startedAt": "{{stageStartedAt}}",
+  "metricsJson": "{}"
+}
+
+> {%
+    client.test("Status is 201 Created", () => {
+        client.assert(response.status === 201, `Expected 201, got ${response.status}`);
+    });
+    if (response.body && response.body.stageId) {
+        client.global.set("stageId", response.body.stageId);
+    }
+%}
+
+### 5. Record Single System Error (202 Accepted)
+< {%
+    client.global.set("errorAt", new Date().toISOString());
+%}
+POST {{Host}}/api/runs/{{runId}}/errors
+Content-Type: application/json
+# Authorization: Bearer {{JwtToken}}
+
+{
+  "runId": "{{runId}}",
+  "stageId": "{{stageId}}",
+  "occurredAt": "{{errorAt}}",
+  "severity": "warning",
+  "quarantine": false,
+  "truncated": false,
+  "errorCode": "RATE_LIMIT_RETRY",
+  "errorMessage": "Temporary upstream throttle; retried successfully",
+  "recordKey": null,
+  "payloadJson": "{}",
+  "contextJson": "{\"attempt\":1}"
+}
+
+> {%
+    client.test("Status is 202 Accepted", () => {
+        client.assert(response.status === 202, `Expected 202, got ${response.status}`);
+    });
+%}
+
+### 6. Record Error & Quarantine Batch (202 Accepted)
+< {%
+    client.global.set("batchErrorAt", new Date().toISOString());
+%}
+POST {{Host}}/api/runs/{{runId}}/errors/batch
+Content-Type: application/json
+# Authorization: Bearer {{JwtToken}}
+
+[
+  {
+    "runId": "{{runId}}",
+    "stageId": "{{stageId}}",
+    "occurredAt": "{{batchErrorAt}}",
+    "severity": "error",
+    "quarantine": true,
+    "truncated": false,
+    "errorCode": "INVALID_PRICE",
+    "errorMessage": "Price must be greater than zero",
+    "recordKey": "0986-12345",
+    "payloadJson": "{\"sku\":\"0986-12345\",\"price\":-10.50}",
+    "contextJson": "{\"line\":42}"
+  },
+  {
+    "runId": "{{runId}}",
+    "stageId": "{{stageId}}",
+    "occurredAt": "{{batchErrorAt}}",
+    "severity": "error",
+    "quarantine": true,
+    "truncated": false,
+    "errorCode": "MISSING_SKU",
+    "errorMessage": "SKU field is empty",
+    "recordKey": "ROW-108",
+    "payloadJson": "{\"sku\":\"\",\"price\":19.99}",
+    "contextJson": "{\"line\":108}"
+  }
+]
+
+> {%
+    client.test("Status is 202 Accepted", () => {
+        client.assert(response.status === 202, `Expected 202, got ${response.status}`);
+    });
+%}
+
+### 7. Complete Stage (204 No Content)
+< {%
+    client.global.set("stageFinishedAt", new Date().toISOString());
+%}
+POST {{Host}}/api/stages/{{stageId}}/complete
+Content-Type: application/json
+# Authorization: Bearer {{JwtToken}}
+
+{
+  "stageId": "{{stageId}}",
+  "finalStatus": "succeeded",
+  "finishedAt": "{{stageFinishedAt}}",
+  "retryCount": 1,
+  "rowsIn": 1000,
+  "rowsOut": 998,
+  "rowsFailed": 2,
+  "rowsSkipped": 0,
+  "metricsJson": "{\"throughputRowsPerSec\":50000}"
+}
+
+> {%
+    client.test("Status is 204 No Content", () => {
+        client.assert(response.status === 204, `Expected 204, got ${response.status}`);
+    });
+%}
+
+### 8. Complete Run (204 No Content)
+< {%
+    client.global.set("runFinishedAt", new Date().toISOString());
+%}
+POST {{Host}}/api/runs/{{runId}}/complete
+Content-Type: application/json
+# Authorization: Bearer {{JwtToken}}
+
+{
+  "runId": "{{runId}}",
+  "finalStatus": "partial",
+  "finishedAt": "{{runFinishedAt}}",
+  "rowsRead": 1000,
+  "rowsWritten": 998,
+  "rowsQuarantined": 2,
+  "metadataJson": "{\"triggeredBy\":\"manual\",\"completed\":true}"
+}
+
+> {%
+    client.test("Status is 204 No Content", () => {
+        client.assert(response.status === 204, `Expected 204, got ${response.status}`);
+    });
+%}
+
+### 9. Get Run Summary (200 OK)
+GET {{Host}}/api/runs/{{runId}}
 Accept: application/json
+# Authorization: Bearer {{JwtToken}}
+
+### 10. Get Run Stages (200 OK)
+GET {{Host}}/api/runs/{{runId}}/stages
+Accept: application/json
+# Authorization: Bearer {{JwtToken}}
+
+### 11. Get Run Errors — All (200 OK)
+GET {{Host}}/api/runs/{{runId}}/errors
+Accept: application/json
+# Authorization: Bearer {{JwtToken}}
+
+### 12. Get Run Errors — Quarantine Only (200 OK)
+GET {{Host}}/api/runs/{{runId}}/errors?quarantineOnly=true
+Accept: application/json
+# Authorization: Bearer {{JwtToken}}
+
+### 13. Get Non-Existent Run (404 Not Found)
+GET {{Host}}/api/runs/00000000-0000-0000-0000-000000000000
+Accept: application/json
+# Authorization: Bearer {{JwtToken}}

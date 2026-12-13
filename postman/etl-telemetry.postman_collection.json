@@ -1,0 +1,544 @@
+{
+  "info": {
+    "name": "ETL Telemetry Service API",
+    "description": "End-to-end lifecycle requests for EtlTracker.Api (runs, stages, errors, quarantine, health).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5012",
+      "type": "string"
+    },
+    {
+      "key": "jwtToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "runId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "stageId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nowUtc",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Service is Healthy', function () {",
+              "    var json = pm.response.json();",
+              "    pm.expect(json.status).to.eql('Healthy');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Start ETL Run",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('runId', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.collectionVariables.set('nowUtc', new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "var json = pm.response.json();",
+              "if (json && json.runId) {",
+              "    pm.collectionVariables.set('runId', json.runId);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"runId\": \"{{runId}}\",\n  \"pipelineName\": \"catalog_import\",\n  \"sourceSystem\": \"postman-runner\",\n  \"toolName\": \"Postman\",\n  \"toolVersion\": \"1.0.0\",\n  \"environment\": \"dev\",\n  \"startedAt\": \"{{nowUtc}}\",\n  \"metadataJson\": \"{\\\"triggeredBy\\\":\\\"postman\\\"}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/runs",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs"
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Start Stage",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('stageId', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.collectionVariables.set('nowUtc', new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "var json = pm.response.json();",
+              "if (json && json.stageId) {",
+              "    pm.collectionVariables.set('stageId', json.stageId);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"stageId\": \"{{stageId}}\",\n  \"runId\": \"{{runId}}\",\n  \"stageName\": \"parse\",\n  \"stageOrder\": 1,\n  \"attempt\": 1,\n  \"retryCount\": 0,\n  \"startedAt\": \"{{nowUtc}}\",\n  \"metricsJson\": \"{}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}/stages",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}",
+            "stages"
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Record Single Error",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('nowUtc', new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 202', function () {",
+              "    pm.response.to.have.status(202);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"runId\": \"{{runId}}\",\n  \"stageId\": \"{{stageId}}\",\n  \"occurredAt\": \"{{nowUtc}}\",\n  \"severity\": \"warning\",\n  \"quarantine\": false,\n  \"truncated\": false,\n  \"errorCode\": \"RATE_LIMIT_RETRY\",\n  \"errorMessage\": \"Temporary upstream throttle; retried successfully\",\n  \"recordKey\": null,\n  \"payloadJson\": \"{}\",\n  \"contextJson\": \"{\\\"attempt\\\":1}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}/errors",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}",
+            "errors"
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Record Error Batch (Quarantine)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('nowUtc', new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 202', function () {",
+              "    pm.response.to.have.status(202);",
+              "});",
+              "pm.test('Batch count is 2', function () {",
+              "    pm.expect(pm.response.json().count).to.eql(2);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "[\n  {\n    \"runId\": \"{{runId}}\",\n    \"stageId\": \"{{stageId}}\",\n    \"occurredAt\": \"{{nowUtc}}\",\n    \"severity\": \"error\",\n    \"quarantine\": true,\n    \"truncated\": false,\n    \"errorCode\": \"INVALID_PRICE\",\n    \"errorMessage\": \"Price must be greater than zero\",\n    \"recordKey\": \"0986-12345\",\n    \"payloadJson\": \"{\\\"sku\\\":\\\"0986-12345\\\",\\\"price\\\":-10.50}\",\n    \"contextJson\": \"{\\\"line\\\":42}\"\n  },\n  {\n    \"runId\": \"{{runId}}\",\n    \"stageId\": \"{{stageId}}\",\n    \"occurredAt\": \"{{nowUtc}}\",\n    \"severity\": \"error\",\n    \"quarantine\": true,\n    \"truncated\": false,\n    \"errorCode\": \"MISSING_SKU\",\n    \"errorMessage\": \"SKU field is empty\",\n    \"recordKey\": \"ROW-108\",\n    \"payloadJson\": \"{\\\"sku\\\":\\\"\\\",\\\"price\\\":19.99}\",\n    \"contextJson\": \"{\\\"line\\\":108}\"\n  }\n]"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}/errors/batch",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}",
+            "errors",
+            "batch"
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Complete Stage",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('nowUtc', new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 204', function () {",
+              "    pm.response.to.have.status(204);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"stageId\": \"{{stageId}}\",\n  \"finalStatus\": \"succeeded\",\n  \"finishedAt\": \"{{nowUtc}}\",\n  \"retryCount\": 1,\n  \"rowsIn\": 1000,\n  \"rowsOut\": 998,\n  \"rowsFailed\": 2,\n  \"rowsSkipped\": 0,\n  \"metricsJson\": \"{\\\"throughputRowsPerSec\\\":50000}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/stages/{{stageId}}/complete",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "stages",
+            "{{stageId}}",
+            "complete"
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. Complete Run",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('nowUtc', new Date().toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 204', function () {",
+              "    pm.response.to.have.status(204);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"runId\": \"{{runId}}\",\n  \"finalStatus\": \"partial\",\n  \"finishedAt\": \"{{nowUtc}}\",\n  \"rowsRead\": 1000,\n  \"rowsWritten\": 998,\n  \"rowsQuarantined\": 2,\n  \"metadataJson\": \"{\\\"triggeredBy\\\":\\\"postman\\\",\\\"completed\\\":true}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}/complete",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}",
+            "complete"
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Get Run Summary",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "9. Get Run Stages",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('At least one stage returned', function () {",
+              "    pm.expect(pm.response.json().length).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}/stages",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}",
+            "stages"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Get Run Errors (Quarantine Only)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Two quarantined errors returned', function () {",
+              "    pm.expect(pm.response.json().length).to.eql(2);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/{{runId}}/errors?quarantineOnly=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "{{runId}}",
+            "errors"
+          ],
+          "query": [
+            {
+              "key": "quarantineOnly",
+              "value": "true"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "11. Get Non-Existent Run (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 404', function () {",
+              "    pm.response.to.have.status(404);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/runs/00000000-0000-0000-0000-000000000000",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "runs",
+            "00000000-0000-0000-0000-000000000000"
+          ]
+        }
+      }
+    }
+  ]
+}
