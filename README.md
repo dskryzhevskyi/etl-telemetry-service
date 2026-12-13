@@ -7,7 +7,7 @@
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-F5A800?logo=opentelemetry&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-0F766E.svg)
 
-A lightweight, production-ready telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 19**, and **OpenTelemetry**.
+A lightweight telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 19**, and **OpenTelemetry**.
 
 ---
 
@@ -17,19 +17,19 @@ A lightweight, production-ready telemetry service for tracking **ETL pipeline ru
 - **Error Quarantine & Batching:** Isolate malformed records without aborting the entire pipeline, with `BufferedErrorTracker` for batch writes and `PayloadTruncator` to cap oversized JSON payloads.
 - **OpenTelemetry Observability:** Built-in tracing and metrics for ASP.NET Core, `HttpClient`, `Npgsql`, and custom `EtlTelemetry` spans/counters with conditional OTLP export (`OTEL_EXPORTER_OTLP_ENDPOINT`) and low-cardinality metric tags.
 - **Configurable JWT Security:** Optional JWT Bearer authentication (`Auth:Enabled`) protecting all `/api/*` endpoints while keeping `/health` anonymous for orchestrators.
-- **Production Resilience:** Consistent RFC 7807 `ProblemDetails` responses mapping PostgreSQL error states (`23505` -> `409`, `23503` -> `404`, `22P02` -> `400`) and configurable request timeouts.
+- **Error Handling & Timeouts:** Consistent RFC 7807 `ProblemDetails` responses mapping PostgreSQL error states (`23505` -> `409`, `23503` -> `404`, `22P02` -> `400`) and configurable request timeouts.
 - **Three-Tier Test Pyramid:** Unit tests, PostgreSQL integration tests, and Docker Compose HTTP smoke tests wired into GitHub Actions CI.
 
 ---
 
 ## Documentation
 
-- [Architecture Overview](docs/architecture.md) — layer responsibilities, Dapper + `NpgsqlDataSource`, computed durations, and OpenTelemetry tagging.
-- [Performance and Memory](docs/performance-and-memory.md) — binary `COPY` batching, bounded channel backpressure, memory ceiling caveats, and UTF-8 byte-safe payload truncation.
-- [Reliability and Delivery](docs/reliability-and-delivery.md) — error delivery semantics, graceful shutdown draining, timeouts, `/health`, and HTTP error mapping.
-- [ADR 001: Dapper and Binary COPY](docs/decisions/001-dapper-and-binary-copy.md) — rationale and trade-offs for explicit SQL and binary `COPY`.
-- [ADR 002: Bounded Buffering and Delivery](docs/decisions/002-bounded-buffering-and-delivery.md) — rationale and trade-offs for bounded channel buffering and best-effort background flushes.
-- [ADR 003: Observability and Error Mapping](docs/decisions/003-observability-and-error-mapping.md) — low-cardinality telemetry tags, `/health` behavior, and `ProblemDetails` status mapping.
+- [Architecture Overview](docs/architecture_overview.md) — layer responsibilities, Dapper + `NpgsqlDataSource`, computed durations, and OpenTelemetry tagging.
+- [Performance and Memory](docs/performance_and_memory.md) — binary `COPY` batching, bounded channel backpressure, memory ceiling caveats, and UTF-8 byte-safe payload truncation.
+- [Reliability and Delivery](docs/reliability_and_delivery.md) — error delivery semantics, graceful shutdown draining, timeouts, `/health`, and HTTP error mapping.
+- [ADR 001: Dapper and Binary COPY](docs/decisions/adr_001_dapper_and_binary_copy.md) — rationale and trade-offs for explicit SQL and binary `COPY`.
+- [ADR 002: Bounded Buffering and Delivery](docs/decisions/adr_002_bounded_buffering_and_delivery.md) — rationale and trade-offs for bounded channel buffering and best-effort background flushes.
+- [ADR 003: Observability and Error Mapping](docs/decisions/adr_003_observability_and_error_mapping.md) — low-cardinality telemetry tags, `/health` behavior, and `ProblemDetails` status mapping.
 
 ---
 
@@ -228,7 +228,7 @@ dotnet test tests/EtlTracker.Tests/EtlTracker.Tests.csproj
 
 ### Integration Tests (requires running PostgreSQL)
 ```bash
-export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=5433;Database=etl_telemetry_dev;Username=postgres;Password=change_me"
+export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=5432;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password"
 dotnet test integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj
 ```
 
