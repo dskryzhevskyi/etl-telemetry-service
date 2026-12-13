@@ -1,7 +1,7 @@
 CREATE SCHEMA IF NOT EXISTS etl_telemetry;
 SET search_path TO etl_telemetry, public;
 
--- 1. Запуски / прогоны ETL
+-- 1. ETL pipeline runs
 CREATE TABLE etl_runs (
     run_id              uuid            PRIMARY KEY,
     pipeline_name       text            NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE etl_runs (
         CHECK (rows_read >= 0 AND rows_written >= 0 AND rows_quarantined >= 0)
 );
 
--- 2. Этапы / стадии внутри прогона
+-- 2. Execution stages within a run
 CREATE TABLE etl_run_stages (
     stage_id            uuid            PRIMARY KEY,
     run_id              uuid            NOT NULL REFERENCES etl_runs(run_id) ON DELETE CASCADE,
@@ -73,7 +73,7 @@ CREATE TABLE etl_run_stages (
         CHECK (rows_in >= 0 AND rows_out >= 0 AND rows_failed >= 0 AND rows_skipped >= 0)
 );
 
--- 3. Ошибки и карантинные записи
+-- 3. Execution errors and quarantined records
 CREATE TABLE etl_run_errors (
     error_id            bigserial       PRIMARY KEY,
     run_id              uuid            NOT NULL REFERENCES etl_runs(run_id) ON DELETE CASCADE,
@@ -92,7 +92,7 @@ CREATE TABLE etl_run_errors (
         CHECK (severity IN ('warning', 'error', 'fatal'))
 );
 
--- Индексы для etl_runs
+-- Indexes for etl_runs
 CREATE INDEX idx_etl_runs_pipeline_started
     ON etl_runs (pipeline_name, started_at DESC);
 
@@ -110,7 +110,7 @@ CREATE INDEX idx_etl_runs_trace_id
 CREATE INDEX idx_etl_runs_metadata_gin
     ON etl_runs USING gin (metadata jsonb_path_ops);
 
--- Индексы для etl_run_stages
+-- Indexes for etl_run_stages
 CREATE INDEX idx_etl_run_stages_run_order
     ON etl_run_stages (run_id, stage_order, attempt, started_at);
 
@@ -124,7 +124,7 @@ CREATE INDEX idx_etl_run_stages_retries
 CREATE INDEX idx_etl_run_stages_metrics_gin
     ON etl_run_stages USING gin (metrics jsonb_path_ops);
 
--- Индексы для etl_run_errors
+-- Indexes for etl_run_errors
 CREATE INDEX idx_etl_run_errors_run_occurred
     ON etl_run_errors (run_id, occurred_at DESC);
 

@@ -1,4 +1,4 @@
-﻿using EtlTracker.Core.Abstractions;
+using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +42,7 @@ public sealed class EtlRunAndStageRepositoryTests(PostgresTestFixture fixture)
             Assert.Null(started.DurationMs);
             Assert.Contains("it-01", started.MetadataJson);
 
-            // MetadataJson == null должен сохранить существующий metadata в БД
+            // MetadataJson == null must preserve existing metadata in the database
             await runRepo.CompleteRunAsync(new CompleteEtlRunCommand(
                 RunId: runId,
                 FinalStatus: EtlRunStatus.Partial,
@@ -95,7 +95,7 @@ public sealed class EtlRunAndStageRepositoryTests(PostgresTestFixture fixture)
                 StartedAt: now.AddMinutes(-1)
             ));
 
-            // Вставляем намеренно вразнобой, чтобы проверить ORDER BY stage_order, attempt, started_at
+            // Insert intentionally out of order to verify ORDER BY stage_order, attempt, started_at
             await stageRepo.StartStageAsync(new StartEtlStageCommand(
                 StageId: stageLoadId,
                 RunId: runId,

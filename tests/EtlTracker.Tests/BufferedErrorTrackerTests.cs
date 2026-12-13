@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Models;
@@ -112,7 +112,7 @@ public sealed class BufferedErrorTrackerTests
         await tracker.EnqueueAsync(CreateError(runId, "SKU-A"), CancellationToken.None);
         await tracker.EnqueueAsync(CreateError(runId, "SKU-B"), CancellationToken.None);
 
-        // Даём воркеру момент забрать элементы из канала в локальный буфер до остановки
+        // Give the background worker a moment to pull items from the channel into its local batch before stopping
         await Task.Delay(50);
         await tracker.StopAsync(CancellationToken.None);
 

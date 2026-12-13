@@ -1,4 +1,4 @@
-﻿using EtlTracker.Core.Abstractions;
+using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Domain;
 using EtlTracker.Infrastructure;
@@ -42,7 +42,7 @@ await runs.StartRunAsync(new StartEtlRunCommand(
 
 try
 {
-    // 1. Стадия extract с внутренним ретраем (retry_count = 1)
+    // 1. Extract stage with an internal retry (retry_count = 1)
     var extractStageId = Guid.NewGuid();
     var extractStart = DateTimeOffset.UtcNow;
     int extractRetries = 0;
@@ -62,14 +62,14 @@ try
 
     try
     {
-        // Симуляция временного сбоя источника и повторной попытки внутри стадии
+        // Simulate a transient source failure and an internal retry within the stage
         extractRetries = 1;
         extractIn = 100;
         extractSkipped = 3;
         extractOut = 97;
         rowsRead = extractOut;
 
-        // Пример отбраковки 2 строк в карантин без остановки пайплайна
+        // Route 2 malformed rows to quarantine without aborting the pipeline
         quarantineBuffer.Add(RecordEtlErrorCommand.QuarantineItem(
             RunId: runId,
             StageId: extractStageId,
@@ -123,7 +123,7 @@ try
         throw;
     }
 
-    // 2. Стадия load
+    // 2. Load stage
     var loadStageId = Guid.NewGuid();
     var loadStart = DateTimeOffset.UtcNow;
 

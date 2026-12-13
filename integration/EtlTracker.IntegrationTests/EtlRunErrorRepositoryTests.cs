@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using EtlTracker.Core.Domain;
@@ -44,10 +44,10 @@ public sealed class EtlRunErrorRepositoryTests(PostgresTestFixture fixture)
                 StartedAt: baseTime.AddSeconds(-5)
             ));
 
-            // Пустой батч не должен падать
+            // Empty batch should be a no-op
             await errorRepo.AddErrorsBatchAsync([]);
 
-            // Одиночная системная ошибка (quarantine = false, stageId = null)
+            // Single system error (quarantine = false, stageId = null)
             await errorRepo.AddErrorAsync(RecordEtlErrorCommand.SystemError(
                 RunId: runId,
                 StageId: null,
@@ -58,7 +58,7 @@ public sealed class EtlRunErrorRepositoryTests(PostgresTestFixture fixture)
                 Severity: EtlErrorSeverity.Error
             ));
 
-            // Батч карантинных записей через бинарный COPY
+            // Batch of quarantined records via PostgreSQL binary COPY
             await errorRepo.AddErrorsBatchAsync([
                 RecordEtlErrorCommand.QuarantineItem(
                     RunId: runId,
@@ -108,7 +108,7 @@ public sealed class EtlRunErrorRepositoryTests(PostgresTestFixture fixture)
     public async Task AddErrorAsync_LargePayloadWithMultibyteChars_TruncatesSafelyIntoJsonb()
     {
         var runId = Guid.NewGuid();
-        var oversizedText = string.Concat(Enumerable.Repeat("Тестовая строка для проверки усечения UTF-8 ", 2_000));
+        var oversizedText = string.Concat(Enumerable.Repeat("Multibyte UTF-8 truncation test — café 🚀 ", 2_000));
         var oversizedPayload = $$"""{"raw":"{{oversizedText}}"}""";
         Assert.True(Encoding.UTF8.GetByteCount(oversizedPayload) > PayloadTruncator.DefaultMaxBytes);
 

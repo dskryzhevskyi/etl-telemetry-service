@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 using EtlTracker.Infrastructure.Persistence;
 using Xunit;
@@ -34,7 +34,7 @@ public sealed class PayloadTruncatorTests
     [Fact]
     public void TruncateToUtf8Bytes_MultiByteUtf8OnBoundary_RespectsLimitAndDoesNotSplitCodePoint()
     {
-        const string input = """{"note":"Привет 🚀 тест"}""";
+        const string input = """{"note":"Café 🚀 naïve"}""";
         var fullBytes = Encoding.UTF8.GetByteCount(input);
 
         for (var limit = 32; limit < fullBytes; limit++)
@@ -52,7 +52,7 @@ public sealed class PayloadTruncatorTests
     [Fact]
     public void TruncateToUtf8Bytes_TinyLimitBelowMinimalEnvelope_ClampsToHardLimit()
     {
-        const string input = """{"note":"Привет 🚀 тест"}""";
+        const string input = """{"note":"Café 🚀 naïve"}""";
 
         var result = PayloadTruncator.TruncateToUtf8Bytes(input, maxBytes: 1);
 

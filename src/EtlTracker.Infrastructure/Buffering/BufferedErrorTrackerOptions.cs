@@ -1,4 +1,4 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
 using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -121,7 +121,7 @@ public sealed class BufferedErrorTracker : BackgroundService, IBufferedErrorTrac
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Штатная остановка хоста: дочитываем остатки ниже.
+            // Graceful host shutdown: drain remaining buffered records below.
         }
         finally
         {
