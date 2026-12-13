@@ -117,7 +117,7 @@ classDiagram
 
 ```text
 .
-├── .github/workflows/             # CI (ci.yml) and scheduled checks (daily.yml)
+├── .github/workflows/             # CI (ci.yml), scheduled checks (daily.yml), and CD (deploy.yml)
 ├── postman/                       # Postman collection (etl-telemetry.postman_collection.json)
 ├── sql/                           # PostgreSQL schema (001_schema.sql, 002_comments.sql)
 ├── src/
@@ -227,6 +227,16 @@ export SMOKE_BASE_URL="http://localhost:5012/"
 dotnet test smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
 docker compose down -v --remove-orphans
 ```
+
+---
+
+## Deployment (Azure Container Apps)
+
+A manual workflow in `.github/workflows/deploy.yml` (`workflow_dispatch`) demonstrates staged promotion (`dev` -> `test` -> `prod`) to Azure Container Apps using GitHub OIDC authentication (`id-token: write`) and an immutable image digest (`@sha256:...`) pushed to GHCR:
+
+- **GitHub Environments (`dev`, `test`, `prod`):** each stage is scoped to its own environment (allowing approval gates on `prod` and explicit `deploy_prod` opt-in).
+- **OIDC Authentication:** uses `azure/login@v2` with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` secrets (no long-lived service principal keys or passwords) plus `AZURE_RESOURCE_GROUP` and `AZURE_CONTAINER_APP_NAME` environment variables.
+- **Health Verification:** polls `/health` after each container update before moving to the next stage.
 
 ---
 
