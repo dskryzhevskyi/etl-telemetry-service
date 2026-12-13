@@ -76,3 +76,6 @@ appsettings.*.local.json
 *.sql.gz
 *.bak
 *.DotSettings.user
+
+# Local repository bundles
+_repo-bundle*.txt

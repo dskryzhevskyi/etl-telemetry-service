@@ -1,13 +1,15 @@
 # EtlTelemetryService
 
-[![CI](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml)
-[![Daily Checks](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/daily.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/daily.yml)
+[![CI](https://github.com/dskryzhevskyi/etl-telemetry-service/actions/workflows/ci.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service/actions/workflows/ci.yml)
+[![Daily Checks](https://github.com/dskryzhevskyi/etl-telemetry-service/actions/workflows/daily.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service/actions/workflows/daily.yml)
 ![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)
 ![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-F5A800?logo=opentelemetry&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-0F766E.svg)
 
 A lightweight telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 19**, and **OpenTelemetry**.
+
+> **Status:** Working PoC / reference implementation focused on core ETL telemetry, batch error quarantine, and CI/CD & deployment patterns.
 
 ---
 
