@@ -1,42 +1,49 @@
 # EtlTelemetryService
 
-[![CI](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml)
-[![Daily Checks](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/daily.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/daily.yml)
-![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)
-![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)
-![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-F5A800?logo=opentelemetry&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-0F766E.svg)
-
-A lightweight, production-ready telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 19**, and **OpenTelemetry**.
-
----
+A lightweight telemetry service for tracking **ETL pipeline runs, execution stages, retries, and quarantined records** built with **.NET 11**, **ASP.NET Core Minimal API**, **Dapper**, **PostgreSQL 19**, and **OpenTelemetry**.
 
 ## Key Features
 
-- **Full ETL Lifecycle Tracking:** Record pipeline runs (`succeeded`, `partial`, `failed`), ordered stages with retry counts, and row-level metrics (`rows_read`, `rows_written`, `rows_quarantined`).
-- **Error Quarantine & Batching:** Isolate malformed records without aborting the entire pipeline, with `BufferedErrorTracker` for batch writes and `PayloadTruncator` to cap oversized JSON payloads.
-- **OpenTelemetry Observability:** Built-in tracing and metrics for ASP.NET Core, `HttpClient`, `Npgsql`, and custom `EtlTelemetry` spans/counters with conditional OTLP export (`OTEL_EXPORTER_OTLP_ENDPOINT`) and low-cardinality metric tags.
-- **Configurable JWT Security:** Optional JWT Bearer authentication (`Auth:Enabled`) protecting all `/api/*` endpoints while keeping `/health` anonymous for orchestrators.
-- **Production Resilience:** Consistent RFC 7807 `ProblemDetails` responses mapping PostgreSQL error states (`23505` -> `409`, `23503` -> `404`, `22P02` -> `400`) and configurable request timeouts.
-- **Three-Tier Test Pyramid:** Unit tests, PostgreSQL integration tests, and Docker Compose HTTP smoke tests wired into GitHub Actions CI.
+* **Full ETL Lifecycle Tracking:** Record pipeline runs (`succeeded`, `partial`, `failed`), ordered stages with retry counts, and row-level metrics (`rows_read`, `rows_written`, `rows_quarantined`).
 
----
+* **Error Quarantine & Batching:** Isolate malformed records without aborting the entire pipeline, with `BufferedErrorTracker` for batch writes and `PayloadTruncator` to cap oversized JSON payloads.
+
+* **OpenTelemetry Observability:** Built-in tracing and metrics for ASP.NET Core, `HttpClient`, `Npgsql`, and custom `EtlTelemetry` spans/counters with conditional OTLP export (`OTEL_EXPORTER_OTLP_ENDPOINT`) and low-cardinality metric tags.
+
+* **Configurable JWT Security:** Optional JWT Bearer authentication (`Auth:Enabled`) protecting all `/api/*` endpoints while keeping `/health` anonymous for orchestrators.
+
+* **Operational Resilience:** Consistent RFC 7807 `ProblemDetails` responses mapping PostgreSQL error states (`23505` -> `409`, `23503` -> `404`, `22P02` -> `400`) and configurable request timeouts.
+
+* **Three-Tier Test Pyramid:** Unit tests, PostgreSQL integration tests, and Docker Compose HTTP smoke tests wired into GitHub Actions CI.
+
+## Documentation
+
+* [Architecture Overview](docs/architecture.md) — layer responsibilities, Dapper + `NpgsqlDataSource`, computed durations, and OpenTelemetry tagging.
+
+* [Performance and Memory](docs/performance-and-memory.md) — binary `COPY` batching, bounded channel backpressure, memory ceiling caveats, and UTF-8 byte-safe payload truncation.
+
+* [Reliability and Delivery](docs/reliability-and-delivery.md) — error delivery semantics, graceful shutdown draining, timeouts, `/health`, and HTTP error mapping.
+
+* [ADR 001: Dapper and Binary COPY](docs/decisions/001-dapper-and-binary-copy.md) — rationale and trade-offs for explicit SQL and binary `COPY`.
+
+* [ADR 002: Bounded Buffering and Delivery](docs/decisions/002-bounded-buffering-and-delivery.md) — rationale and trade-offs for bounded channel buffering and best-effort background flushes.
+
+* [ADR 003: Observability and Error Mapping](docs/decisions/003-observability-and-error-mapping.md) — low-cardinality telemetry tags, `/health` behavior, and `ProblemDetails` status mapping.
 
 ## Architecture
 
-```mermaid
+```
 flowchart TD
     Worker["ETL Workers / Clients"] -->|HTTP JSON| Api["EtlTracker.Api<br/>Minimal API · JWT<br/>Timeouts · ProblemDetails"]
     Api --> Infra["EtlTracker.Infrastructure<br/>Dapper · BufferedErrorTracker<br/>PayloadTruncator"]
     Infra -->|Npgsql| Db[("PostgreSQL 19<br/>runs · stages · errors")]
     Api -.->|OTLP Traces & Metrics| Otel["OpenTelemetry Collector<br/>Jaeger / Grafana / Aspire"]
-```
 
----
+```
 
 ## Run Lifecycle
 
-```mermaid
+```
 sequenceDiagram
     participant W as ETL Worker
     participant A as EtlTracker.Api
@@ -61,13 +68,12 @@ sequenceDiagram
     W->>A: POST /api/runs/{runId}/complete
     A->>DB: UPDATE etl_runs (succeeded / partial / failed)
     A-->>W: 204 No Content
-```
 
----
+```
 
 ## Data Model
 
-```mermaid
+```
 classDiagram
     class etl_runs {
         +uuid run_id PK
@@ -109,15 +115,15 @@ classDiagram
     etl_runs "1" --> "0..*" etl_run_stages : has stages
     etl_runs "1" --> "0..*" etl_run_errors : records errors
     etl_run_stages "0..1" --> "0..*" etl_run_errors : optional stage
-```
 
----
+```
 
 ## Project Structure
 
-```text
+```
 .
 ├── .github/workflows/             # CI (ci.yml), scheduled checks (daily.yml), and CD (deploy.yml)
+├── docs/                          # Architecture, performance, reliability notes, and ADRs
 ├── postman/                       # Postman collection (etl-telemetry.postman_collection.json)
 ├── sql/                           # PostgreSQL schema (001_schema.sql, 002_comments.sql)
 ├── src/
@@ -135,110 +141,118 @@ classDiagram
 ├── docker-compose.yml
 ├── .env.example
 └── LICENSE
-```
 
----
+```
 
 ## HTTP API Endpoints
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Database connectivity check (always anonymous, 2s timeout) |
-| `POST` | `/api/runs` | Start a new ETL run and bind/generate `TraceId` |
-| `GET` | `/api/runs/{runId}` | Retrieve run details (`404` if not found) |
-| `POST` | `/api/runs/{runId}/complete` | Complete a run, record final status and duration |
-| `POST` | `/api/runs/{runId}/stages` | Start a pipeline stage with order and attempt number |
-| `GET` | `/api/runs/{runId}/stages` | List all stages for a run |
-| `POST` | `/api/stages/{stageId}/complete` | Complete a stage with row counters and retry count |
-| `POST` | `/api/runs/{runId}/errors` | Record a single system or quarantine error |
-| `POST` | `/api/runs/{runId}/errors/batch` | Batch-insert errors and quarantined records |
-| `GET` | `/api/runs/{runId}/errors?quarantineOnly=true` | List errors for a run with optional quarantine filter |
+| Method | Endpoint | Description | 
+| ----- | ----- | ----- | 
+| `GET` | `/health` | Database connectivity check (always anonymous, 2s timeout) | 
+| `POST` | `/api/runs` | Start a new ETL run and bind/generate `TraceId` | 
+| `GET` | `/api/runs/{runId}` | Retrieve run details (`404` if not found) | 
+| `POST` | `/api/runs/{runId}/complete` | Complete a run, record final status and duration | 
+| `POST` | `/api/runs/{runId}/stages` | Start a pipeline stage with order and attempt number | 
+| `GET` | `/api/runs/{runId}/stages` | List all stages for a run | 
+| `POST` | `/api/stages/{stageId}/complete` | Complete a stage with row counters and retry count | 
+| `POST` | `/api/runs/{runId}/errors` | Record a single system or quarantine error | 
+| `POST` | `/api/runs/{runId}/errors/batch` | Batch-insert errors and quarantined records | 
+| `GET` | `/api/runs/{runId}/errors?quarantineOnly=true` | List errors for a run with optional quarantine filter | 
 
 > In `Development`, OpenAPI schema is exposed at `/openapi/v1.json`. Ready-to-use end-to-end requests are available in `src/EtlTracker.Api/EtlTracker.Api.http` and `postman/etl-telemetry.postman_collection.json`.
-
----
 
 ## Quick Start (Docker Compose)
 
 1. **Create a local `.env` file** from the template:
-   ```bash
+
+   ```
    cp .env.example .env
+   
    ```
 
 2. **Start PostgreSQL and `EtlTracker.Api`:**
-   ```bash
+
+   ```
    docker compose up -d --build --wait
+   
    ```
 
 3. **Verify the service is healthy:**
-   ```bash
-   curl http://localhost:5012/health
+
    ```
+   curl http://localhost:5012/health
+   
+   ```
+
    Expected response:
-   ```json
+
+   ```
    {
      "status": "Healthy",
      "database": "Reachable"
    }
+   
    ```
 
 4. **Stop and clean up:**
-   ```bash
-   docker compose down -v --remove-orphans
-   ```
 
----
+   ```
+   docker compose down -v --remove-orphans
+   
+   ```
 
 ## Configuration
 
 All settings can be configured via `appsettings.json` or environment variables (see `.env.example`):
 
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `ConnectionStrings__TelemetryDb` | *(required)* | PostgreSQL connection string |
-| `RequestTimeouts__DefaultSeconds` | `10` | Default HTTP request timeout |
-| `RequestTimeouts__HealthSeconds` | `2` | `/health` endpoint timeout |
-| `HttpsRedirection__Enabled` | `false` | Enables HTTPS redirection middleware |
-| `Auth__Enabled` | `false` | Enables JWT Bearer authentication for `/api/*` |
-| `Auth__Authority` | `""` | OIDC/JWT issuer authority (required when `Auth__Enabled=true`) |
-| `Auth__Audience` | `""` | Expected JWT audience (required when `Auth__Enabled=true`) |
-| `Auth__RequireHttpsMetadata` | `true` | Require HTTPS for OIDC discovery metadata |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | *(unset)* | Enables OTLP trace & metric export when set (e.g. `http://localhost:4317`) |
-
----
+| Variable | Default | Description | 
+| ----- | ----- | ----- | 
+| `ConnectionStrings__TelemetryDb` | *(required)* | PostgreSQL connection string | 
+| `RequestTimeouts__DefaultSeconds` | `10` | Default HTTP request timeout | 
+| `RequestTimeouts__HealthSeconds` | `2` | `/health` endpoint timeout | 
+| `HttpsRedirection__Enabled` | `false` | Enables HTTPS redirection middleware | 
+| `Auth__Enabled` | `false` | Enables JWT Bearer authentication for `/api/*` | 
+| `Auth__Authority` | `""` | OIDC/JWT issuer authority (required when `Auth__Enabled=true`) | 
+| `Auth__Audience` | `""` | Expected JWT audience (required when `Auth__Enabled=true`) | 
+| `Auth__RequireHttpsMetadata` | `true` | Require HTTPS for OIDC discovery metadata | 
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | *(unset)* | Enables OTLP trace & metric export when set (e.g. `http://localhost:4317`) | 
 
 ## Running Tests
 
 ### Unit Tests
-```bash
+
+```
 dotnet test tests/EtlTracker.Tests/EtlTracker.Tests.csproj
+
 ```
 
 ### Integration Tests (requires running PostgreSQL)
-```bash
+
+```
 export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=5433;Database=etl_telemetry_dev;Username=postgres;Password=change_me"
 dotnet test integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj
+
 ```
 
 ### Smoke Tests (against Docker Compose)
-```bash
+
+```
 docker compose up -d --build --wait
 export SMOKE_BASE_URL="http://localhost:5012/"
 dotnet test smoke/EtlTracker.SmokeTests/EtlTracker.SmokeTests.csproj
 docker compose down -v --remove-orphans
-```
 
----
+```
 
 ## Deployment (Azure Container Apps)
 
 A manual workflow in `.github/workflows/deploy.yml` (`workflow_dispatch`) demonstrates staged promotion (`dev` -> `test` -> `prod`) to Azure Container Apps using GitHub OIDC authentication (`id-token: write`) and an immutable image digest (`@sha256:...`) pushed to GHCR:
 
-- **GitHub Environments (`dev`, `test`, `prod`):** each stage is scoped to its own environment (allowing approval gates on `prod` and explicit `deploy_prod` opt-in).
-- **OIDC Authentication:** uses `azure/login@v2` with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` secrets (no long-lived service principal keys or passwords) plus `AZURE_RESOURCE_GROUP` and `AZURE_CONTAINER_APP_NAME` environment variables.
-- **Health Verification:** polls `/health` after each container update before moving to the next stage.
+* **GitHub Environments (`dev`, `test`, `prod`):** each stage is scoped to its own environment (allowing approval gates on `prod` and explicit `deploy_prod` opt-in).
 
----
+* **OIDC Authentication:** uses `azure/login@v2` with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` secrets (no long-lived service principal keys or passwords) plus `AZURE_RESOURCE_GROUP` and `AZURE_CONTAINER_APP_NAME` environment variables.
+
+* **Health Verification:** polls `/health` after each container update before moving to the next stage.
 
 ## License
 
