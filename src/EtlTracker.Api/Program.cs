@@ -262,16 +262,26 @@ api.MapPost("/stages/{stageId:guid}/complete", async (
     Guid stageId,
     CompleteEtlStageCommand command,
     IEtlStageRepository stages,
+    IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
 {
+    var existingStage = await stages.GetByIdAsync(stageId, cancellationToken);
+    if (existingStage is null)
+    {
+        return Results.NotFound();
+    }
+
     var normalized = command.StageId == stageId ? command : command with { StageId = stageId };
     await stages.CompleteStageAsync(normalized, cancellationToken);
 
+    var run = await runs.GetByIdAsync(existingStage.RunId, cancellationToken);
+    var durationMs = Math.Max(0, (normalized.FinishedAt - existingStage.StartedAt).TotalMilliseconds);
+
     EtlTelemetry.RecordStageCompleted(
-        pipelineName: "unknown",
-        stageName: "unknown",
+        pipelineName: run?.PipelineName ?? "unknown",
+        stageName: existingStage.StageName,
         status: normalized.FinalStatus,
-        durationMs: 0);
+        durationMs: durationMs);
 
     return Results.NoContent();
 });
@@ -289,14 +299,16 @@ api.MapGet("/runs/{runId:guid}/stages", async (
 api.MapPost("/runs/{runId:guid}/errors", async (
     Guid runId,
     RecordEtlErrorCommand command,
+    IEtlRunRepository runs,
     IEtlErrorRepository errors,
     CancellationToken cancellationToken) =>
 {
     var normalized = command.RunId == runId ? command : command with { RunId = runId };
     await errors.AddErrorAsync(normalized, cancellationToken);
 
+    var run = await runs.GetByIdAsync(runId, cancellationToken);
     EtlTelemetry.RecordError(
-        pipelineName: "unknown",
+        pipelineName: run?.PipelineName ?? "unknown",
         severity: normalized.Severity,
         quarantine: normalized.Quarantine,
         truncated: normalized.Truncated);
@@ -307,6 +319,7 @@ api.MapPost("/runs/{runId:guid}/errors", async (
 api.MapPost("/runs/{runId:guid}/errors/batch", async (
     Guid runId,
     IReadOnlyList<RecordEtlErrorCommand> commands,
+    IEtlRunRepository runs,
     IEtlErrorRepository errors,
     CancellationToken cancellationToken) =>
 {
@@ -316,10 +329,13 @@ api.MapPost("/runs/{runId:guid}/errors/batch", async (
 
     await errors.AddErrorsBatchAsync(normalized, cancellationToken);
 
+    var run = await runs.GetByIdAsync(runId, cancellationToken);
+    var pipelineName = run?.PipelineName ?? "unknown";
+
     foreach (var item in normalized)
     {
         EtlTelemetry.RecordError(
-            pipelineName: "unknown",
+            pipelineName: pipelineName,
             severity: item.Severity,
             quarantine: item.Quarantine,
             truncated: item.Truncated);

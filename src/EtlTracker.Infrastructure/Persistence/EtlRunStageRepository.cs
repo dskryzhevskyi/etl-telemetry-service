@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Dapper;
 using EtlTracker.Core.Abstractions;
 using EtlTracker.Core.Contracts;
@@ -93,6 +93,38 @@ public sealed class EtlRunStageRepository(NpgsqlDataSource dataSource) : IEtlSta
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+    }
+
+    /// <summary>
+    /// Fetches a single stage attempt by <paramref name="stageId"/>, or <c>null</c> if not found.
+    /// </summary>
+    public async Task<EtlRunStage?> GetByIdAsync(Guid stageId, CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT
+                stage_id      AS StageId,
+                run_id        AS RunId,
+                stage_name    AS StageName,
+                stage_order   AS StageOrder,
+                attempt       AS Attempt,
+                retry_count   AS RetryCount,
+                status        AS Status,
+                started_at    AS StartedAt,
+                finished_at   AS FinishedAt,
+                duration_ms   AS DurationMs,
+                rows_in       AS RowsIn,
+                rows_out      AS RowsOut,
+                rows_failed   AS RowsFailed,
+                rows_skipped  AS RowsSkipped,
+                metrics::text AS MetricsJson,
+                created_at    AS CreatedAt
+            FROM etl_telemetry.etl_run_stages
+            WHERE stage_id = @StageId;
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        return await connection.QuerySingleOrDefaultAsync<EtlRunStage>(
+            new CommandDefinition(sql, new { StageId = stageId }, cancellationToken: cancellationToken));
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-﻿name: Daily Smoke & Integration Checks
+name: Daily Smoke & Integration Checks
 
 on:
   schedule:
@@ -88,16 +88,16 @@ jobs:
         run: |
           docker compose up -d --build --wait
 
-          # Poll the API endpoint until Kestrel inside the container is listening on port 5012
-          echo "Waiting for API at $SMOKE_BASE_URL..."
+          # Poll /health until Kestrel is listening and PostgreSQL is reachable (HTTP 200)
+          echo "Waiting for API health at ${SMOKE_BASE_URL}health..."
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" "${SMOKE_BASE_URL}api/runs" || true)
-            if [ "$code" != "000" ]; then
-              echo "API responded with HTTP $code; ready for smoke tests."
+            code=$(curl -s -o /dev/null -w "%{http_code}" "${SMOKE_BASE_URL}health" || true)
+            if [ "$code" = "200" ]; then
+              echo "API health check passed with HTTP 200; ready for smoke tests."
               break
             fi
             if [ "$i" -eq 30 ]; then
-              echo "API did not become ready in time. Dumping compose status and logs:"
+              echo "API did not become healthy in time (last HTTP status: $code). Dumping compose status and logs:"
               docker compose ps -a
               docker compose logs --no-color
               exit 1

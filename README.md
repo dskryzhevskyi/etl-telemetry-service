@@ -1,6 +1,7 @@
 # EtlTelemetryService
 
 [![CI](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/ci.yml)
+[![Daily Checks](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/daily.yml/badge.svg)](https://github.com/dskryzhevskyi/etl-telemetry-service-dev/actions/workflows/daily.yml)
 ![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)
 ![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-F5A800?logo=opentelemetry&logoColor=white)
@@ -12,7 +13,7 @@ A lightweight, production-ready telemetry service for tracking **ETL pipeline ru
 
 ## Key Features
 
-- **Full ETL Lifecycle Tracking:** Record pipeline runs (`Succeeded`, `Partial`, `Failed`), ordered stages with retry counts, and row-level metrics (`rows_read`, `rows_written`, `rows_quarantined`).
+- **Full ETL Lifecycle Tracking:** Record pipeline runs (`succeeded`, `partial`, `failed`), ordered stages with retry counts, and row-level metrics (`rows_read`, `rows_written`, `rows_quarantined`).
 - **Error Quarantine & Batching:** Isolate malformed records without aborting the entire pipeline, with `BufferedErrorTracker` for batch writes and `PayloadTruncator` to cap oversized JSON payloads.
 - **OpenTelemetry Observability:** Built-in tracing and metrics for ASP.NET Core, `HttpClient`, `Npgsql`, and custom `EtlTelemetry` spans/counters with conditional OTLP export (`OTEL_EXPORTER_OTLP_ENDPOINT`) and low-cardinality metric tags.
 - **Configurable JWT Security:** Optional JWT Bearer authentication (`Auth:Enabled`) protecting all `/api/*` endpoints while keeping `/health` anonymous for orchestrators.
@@ -58,7 +59,7 @@ sequenceDiagram
     A-->>W: 204 No Content
 
     W->>A: POST /api/runs/{runId}/complete
-    A->>DB: UPDATE etl_runs (Succeeded / Partial / Failed)
+    A->>DB: UPDATE etl_runs (succeeded / partial / failed)
     A-->>W: 204 No Content
 ```
 
@@ -102,7 +103,7 @@ classDiagram
         +text severity
         +bool quarantine
         +bool truncated
-        +jsonb payload_json
+        +jsonb payload
     }
 
     etl_runs "1" --> "0..*" etl_run_stages : has stages
@@ -117,11 +118,12 @@ classDiagram
 ```text
 .
 ├── .github/workflows/             # CI (ci.yml) and scheduled checks (daily.yml)
+├── postman/                       # Postman collection (etl-telemetry.postman_collection.json)
 ├── sql/                           # PostgreSQL schema (001_schema.sql, 002_comments.sql)
 ├── src/
 │   ├── EtlTracker.Core/           # Domain models, commands, abstractions, OpenTelemetry meters/sources
 │   ├── EtlTracker.Infrastructure/ # Dapper repositories, BufferedErrorTracker, PayloadTruncator
-│   ├── EtlTracker.Api/            # ASP.NET Core Minimal API host
+│   ├── EtlTracker.Api/            # ASP.NET Core Minimal API host and EtlTracker.Api.http
 │   └── EtlTracker.SampleWorker/   # Example worker demonstrating direct library usage
 ├── tests/
 │   └── EtlTracker.Tests/          # Unit tests
@@ -152,7 +154,7 @@ classDiagram
 | `POST` | `/api/runs/{runId}/errors/batch` | Batch-insert errors and quarantined records |
 | `GET` | `/api/runs/{runId}/errors?quarantineOnly=true` | List errors for a run with optional quarantine filter |
 
-> In `Development`, OpenAPI schema is exposed at `/openapi/v1.json`. Ready-to-use requests are available in `src/EtlTracker.Api/EtlTracker.Api.http`.
+> In `Development`, OpenAPI schema is exposed at `/openapi/v1.json`. Ready-to-use end-to-end requests are available in `src/EtlTracker.Api/EtlTracker.Api.http` and `postman/etl-telemetry.postman_collection.json`.
 
 ---
 
