@@ -1,5 +1,8 @@
 name: Daily Smoke & Integration Checks
 
+permissions:
+  contents: read
+
 on:
   schedule:
     # Run daily at 04:00 UTC (05:00 CET)
