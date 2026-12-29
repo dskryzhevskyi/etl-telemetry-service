@@ -70,15 +70,13 @@ appsettings.*.local.json
 *.local.json
 .env.*
 !.env.example
+secrets/
 
 # Local DB dumps / large test artifacts
 *.dump
 *.sql.gz
 *.bak
 *.DotSettings.user
-
-# Local app settings & secrets
-secrets/
 
 # Local repository bundles
 _repo-bundle*.txt
