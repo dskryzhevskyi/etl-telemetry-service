@@ -208,7 +208,7 @@ classDiagram
 
 For customer-hosted or production-like environments where database credentials must not appear in container environment variables (`docker inspect`), use `docker-compose.onprem.yml`. It pulls a versioned image from GHCR and mounts the PostgreSQL password as a Docker secret (`/run/secrets`), which PostgreSQL reads via `POSTGRES_PASSWORD_FILE` and `EtlTracker.Api` loads via `AddKeyPerFile("/run/secrets", optional: true)`.
 
-1. **Create a `.env` file** with non-secret settings (`POSTGRES_DB`, `POSTGRES_USER`, `API_PORT`, and optionally `APP_VERSION`):
+1. **Create a `.env` file** with non-secret settings (`POSTGRES_DB`, `POSTGRES_USER`, `API_PORT`, and `APP_VERSION`):
    ```bash
    cp .env.example .env
    ```
@@ -227,7 +227,7 @@ For customer-hosted or production-like environments where database credentials m
      ```
    > **Linux permissions note:** `EtlTracker.Api` runs as the non-root `app` user (UID `1654`). Ensure `secrets/postgres_password.txt` is readable by UID `1654` (for example, `chown 1654:1654 secrets/postgres_password.txt && chmod 400 secrets/postgres_password.txt` on a production host).
 
-3. **Start the stack** with a pinned image tag (defaults to `latest`):
+3. **Start the stack** with a pinned image tag (required; set `APP_VERSION` inline or in `.env`):
    ```bash
    APP_VERSION=sha-<commit> docker compose -f docker-compose.onprem.yml up -d --wait
    ```

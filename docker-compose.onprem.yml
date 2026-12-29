@@ -21,7 +21,7 @@
     restart: unless-stopped
 
   etl-telemetry-api:
-    image: ghcr.io/dskryzhevskyi/etl-telemetry-service:${APP_VERSION:-latest}
+    image: ghcr.io/dskryzhevskyi/etl-telemetry-service:${APP_VERSION:?Set APP_VERSION (e.g. sha-<commit>)}
     container_name: etl-telemetry-api
     depends_on:
       postgres:
