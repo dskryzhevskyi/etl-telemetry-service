@@ -132,6 +132,7 @@ classDiagram
 .
 ├── .github/workflows/             # CI (ci.yml), scheduled checks (daily.yml), and CD (deploy.yml)
 ├── docs/                          # Architecture, performance, reliability notes, and ADRs
+├── infra/                         # Azure Container Apps IaC (main.bicep, main.dev/prod.bicepparam)
 ├── postman/                       # Postman collection (etl-telemetry.postman_collection.json)
 ├── sql/                           # PostgreSQL schema (001_schema.sql, 002_comments.sql)
 ├── src/
@@ -158,7 +159,7 @@ classDiagram
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/health` | Database connectivity check (always anonymous, 2s timeout) |
+| `GET` | `/health` | Database connectivity check via `SELECT 1` (always anonymous, 2s timeout) |
 | `POST` | `/api/runs` | Start a new ETL run and bind/generate `TraceId` |
 | `GET` | `/api/runs/{runId}` | Retrieve run details (`404` if not found) |
 | `POST` | `/api/runs/{runId}/complete` | Complete a run, record final status and duration |
@@ -166,7 +167,7 @@ classDiagram
 | `GET` | `/api/runs/{runId}/stages` | List all stages for a run |
 | `POST` | `/api/stages/{stageId}/complete` | Complete a stage with row counters and retry count |
 | `POST` | `/api/runs/{runId}/errors` | Record a single system or quarantine error |
-| `POST` | `/api/runs/{runId}/errors/batch` | Batch-insert errors and quarantined records |
+| `POST` | `/api/runs/{runId}/errors/batch` | Batch-insert errors and quarantined records (max 1,000 per request) |
 | `GET` | `/api/runs/{runId}/errors?quarantineOnly=true` | List errors for a run with optional quarantine filter |
 
 > In `Development`, OpenAPI schema is exposed at `/openapi/v1.json`. Ready-to-use end-to-end requests are available in `src/EtlTracker.Api/EtlTracker.Api.http` and `postman/etl-telemetry.postman_collection.json`.
@@ -286,7 +287,30 @@ docker compose down -v --remove-orphans
 
 ---
 
-## Deployment (Azure Container Apps)
+## Deployment & Infrastructure as Code (Azure Container Apps)
+
+### Infrastructure Provisioning (Bicep)
+
+The `infra/` directory defines the Azure infrastructure declaratively using Bicep:
+
+- **`infra/main.bicep`** — provisions a Log Analytics Workspace, an Azure Container Apps Managed Environment, and the `etl-telemetry-api` Container App (HTTPS ingress on port `8080`, `/health` readiness and liveness probes, Container App secret reference for `ConnectionStrings__TelemetryDb`, optional OTLP/JWT configuration, and HTTP concurrency autoscaling).
+- **`infra/main.dev.bicepparam` / `infra/main.prod.bicepparam`** — environment-specific parameter files reading secrets and immutable image references from environment variables (`CONTAINER_IMAGE`, `TELEMETRY_DB_CONNECTION_STRING`, and `AUTH_AUTHORITY` / `AUTH_AUDIENCE` in `prod`).
+
+Validate locally with Bicep CLI:
+```bash
+bicep lint infra/main.bicep
+bicep build infra/main.bicep --stdout > /dev/null
+```
+
+Provision or update a resource group:
+```bash
+az deployment group create \
+  --resource-group <resource-group> \
+  --template-file infra/main.bicep \
+  --parameters infra/main.dev.bicepparam
+```
+
+### Staged CD Workflow
 
 A manual workflow in `.github/workflows/deploy.yml` (`workflow_dispatch`) demonstrates staged promotion (`dev` -> `test` -> `prod`) to Azure Container Apps using GitHub OIDC authentication (`id-token: write`) and an immutable image digest (`@sha256:...`) pushed to GHCR:
 

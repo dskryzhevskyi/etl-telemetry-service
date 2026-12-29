@@ -15,6 +15,7 @@ CodeCoverage/
 .git/
 .github/
 docs/
+infra/
 postman/
 _bundle/
 _repo-bundle*.txt
