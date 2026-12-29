@@ -12,11 +12,26 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Configuration.AddKeyPerFile("/run/secrets", optional: true);
+
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 
-var connectionString = builder.Configuration.GetConnectionString("TelemetryDb")
-    ?? throw new InvalidOperationException("ConnectionStrings:TelemetryDb is not configured.");
+var rawConnectionString = builder.Configuration.GetConnectionString("TelemetryDb");
+if (string.IsNullOrWhiteSpace(rawConnectionString))
+{
+    throw new InvalidOperationException("ConnectionStrings:TelemetryDb is not configured.");
+}
+
+var csBuilder = new NpgsqlConnectionStringBuilder(rawConnectionString.Trim());
+
+var dbPassword = builder.Configuration["Database:Password"]?.Trim();
+if (!string.IsNullOrEmpty(dbPassword))
+{
+    csBuilder.Password = dbPassword;
+}
+
+var connectionString = csBuilder.ConnectionString;
 
 var defaultTimeoutSeconds = builder.Configuration.GetValue("RequestTimeouts:DefaultSeconds", 10);
 var healthTimeoutSeconds = builder.Configuration.GetValue("RequestTimeouts:HealthSeconds", 2);

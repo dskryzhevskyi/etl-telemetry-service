@@ -147,6 +147,7 @@ classDiagram
 │   └── EtlTracker.SmokeTests/     # End-to-end HTTP smoke tests against Docker Compose
 ├── Dockerfile
 ├── docker-compose.yml
+├── docker-compose.onprem.yml
 ├── .env.example
 └── LICENSE
 ```
@@ -203,6 +204,47 @@ classDiagram
 
 ---
 
+## On-Premises Deployment (Docker Secrets)
+
+For customer-hosted or production-like environments where database credentials must not appear in container environment variables (`docker inspect`), use `docker-compose.onprem.yml`. It pulls a versioned image from GHCR and mounts the PostgreSQL password as a Docker secret (`/run/secrets`), which PostgreSQL reads via `POSTGRES_PASSWORD_FILE` and `EtlTracker.Api` loads via `AddKeyPerFile("/run/secrets", optional: true)`.
+
+1. **Create a `.env` file** with non-secret settings (`POSTGRES_DB`, `POSTGRES_USER`, `API_PORT`, and optionally `APP_VERSION`):
+   ```bash
+   cp .env.example .env
+   ```
+
+2. **Create the secret file** without a trailing newline or UTF-8 BOM:
+   * **Linux / macOS:**
+     ```bash
+     mkdir -p secrets
+     openssl rand -base64 24 | tr -d '\n' > secrets/postgres_password.txt
+     ```
+   * **Windows (PowerShell):**
+     ```powershell
+     New-Item -ItemType Directory -Force -Path .\secrets | Out-Null
+     $pass = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+     [System.IO.File]::WriteAllText((Join-Path (Get-Location) "secrets\postgres_password.txt"), $pass, [System.Text.UTF8Encoding]::new($false))
+     ```
+   > **Linux permissions note:** `EtlTracker.Api` runs as the non-root `app` user (UID `1654`). Ensure `secrets/postgres_password.txt` is readable by UID `1654` (for example, `chown 1654:1654 secrets/postgres_password.txt && chmod 400 secrets/postgres_password.txt` on a production host).
+
+3. **Start the stack** with a pinned image tag (defaults to `latest`):
+   ```bash
+   APP_VERSION=sha-<commit> docker compose -f docker-compose.onprem.yml up -d --wait
+   ```
+
+4. **Verify health and confirm no password is exposed in environment variables:**
+   ```bash
+   curl http://localhost:5012/health
+   docker inspect etl-telemetry-api --format '{{json .Config.Env}}'
+   ```
+
+5. **Stop the stack** (add `-v` only if you want to delete the `pgdata` volume):
+   ```bash
+   docker compose -f docker-compose.onprem.yml down
+   ```
+
+---
+
 ## Configuration
 
 All settings can be configured via `appsettings.json` or environment variables (see `.env.example`):
@@ -249,7 +291,7 @@ docker compose down -v --remove-orphans
 A manual workflow in `.github/workflows/deploy.yml` (`workflow_dispatch`) demonstrates staged promotion (`dev` -> `test` -> `prod`) to Azure Container Apps using GitHub OIDC authentication (`id-token: write`) and an immutable image digest (`@sha256:...`) pushed to GHCR:
 
 - **GitHub Environments (`dev`, `test`, `prod`):** each stage is scoped to its own environment (allowing approval gates on `prod` and explicit `deploy_prod` opt-in).
-- **OIDC Authentication:** uses `azure/login@v2` with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` secrets (no long-lived service principal keys or passwords) plus `AZURE_RESOURCE_GROUP` and `AZURE_CONTAINER_APP_NAME` environment variables.
+- **OIDC Authentication:** uses `azure/login@v3` with `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` secrets (no long-lived service principal keys or passwords) plus `AZURE_RESOURCE_GROUP` and `AZURE_CONTAINER_APP_NAME` environment variables.
 - **Health Verification:** polls `/health` after each container update before moving to the next stage.
 
 ---

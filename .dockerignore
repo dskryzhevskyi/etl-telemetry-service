@@ -23,6 +23,7 @@ docker-compose*.yml
 
 .env
 .env.*
+secrets/
 !.env.example
 appsettings.*.local.json
 *.local.json
