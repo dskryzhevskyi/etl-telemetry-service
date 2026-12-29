@@ -8,7 +8,7 @@ using Microsoft.Extensions.Hosting;
 var builder = Host.CreateApplicationBuilder(args);
 
 string connectionString = builder.Configuration["ConnectionStrings:TelemetryDb"]
-    ?? "Host=localhost;Port=5432;Database=etl_telemetry_dev;Username=postgres;Password=postgres";
+    ?? "Host=localhost;Port=5433;Database=etl_telemetry_dev;Username=postgres;Password=postgres";
 
 builder.Services.AddEtlTrackerInfrastructure(connectionString);
 

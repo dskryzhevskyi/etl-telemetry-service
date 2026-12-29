@@ -7,7 +7,7 @@ namespace EtlTracker.IntegrationTests;
 public sealed class PostgresTestFixture : IAsyncLifetime
 {
     private const string DefaultConnectionString =
-        "Host=localhost;Port=5432;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password";
+        "Host=localhost;Port=5433;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password";
 
     private ServiceProvider _serviceProvider = null!;
 

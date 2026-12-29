@@ -79,3 +79,4 @@ appsettings.*.local.json
 
 # Local repository bundles
 _repo-bundle*.txt
+_bundle/

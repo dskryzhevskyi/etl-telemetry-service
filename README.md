@@ -230,7 +230,7 @@ dotnet test tests/EtlTracker.Tests/EtlTracker.Tests.csproj
 
 ### Integration Tests (requires running PostgreSQL)
 ```bash
-export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=5432;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password"
+export ETL_TEST_CONNECTION_STRING="Host=localhost;Port=5433;Database=etl_telemetry_smoke;Username=smoke_user;Password=smoke_password"
 dotnet test integration/EtlTracker.IntegrationTests/EtlTracker.IntegrationTests.csproj
 ```
 
