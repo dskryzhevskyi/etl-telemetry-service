@@ -10,6 +10,8 @@ using Npgsql;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
+const int maxErrorBatchSize = 1000;
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Configuration.AddKeyPerFile("/run/secrets", optional: true);
@@ -142,12 +144,13 @@ if (authEnabled)
 
 // Health (always anonymous)
 app.MapGet("/health", async (
-    IEtlRunRepository runs,
+    NpgsqlDataSource dataSource,
     CancellationToken cancellationToken) =>
 {
     try
     {
-        _ = await runs.GetByIdAsync(Guid.Empty, cancellationToken);
+        await using var cmd = dataSource.CreateCommand("SELECT 1;");
+        _ = await cmd.ExecuteScalarAsync(cancellationToken);
 
         return Results.Ok(new
         {
@@ -315,13 +318,16 @@ api.MapPost("/runs/{runId:guid}/errors", async (
     Guid runId,
     RecordEtlErrorCommand command,
     IEtlErrorRepository errors,
+    IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
 {
     var normalized = command.RunId == runId ? command : command with { RunId = runId };
     await errors.AddErrorAsync(normalized, cancellationToken);
 
+    var run = await runs.GetByIdAsync(runId, cancellationToken);
+
     EtlTelemetry.RecordError(
-        pipelineName: "unknown",
+        pipelineName: run?.PipelineName ?? "unknown",
         severity: normalized.Severity,
         quarantine: normalized.Quarantine,
         truncated: normalized.Truncated);
@@ -333,21 +339,36 @@ api.MapPost("/runs/{runId:guid}/errors/batch", async (
     Guid runId,
     IReadOnlyList<RecordEtlErrorCommand> commands,
     IEtlErrorRepository errors,
+    IEtlRunRepository runs,
     CancellationToken cancellationToken) =>
 {
+    if (commands.Count > maxErrorBatchSize)
+    {
+        return Results.Problem(
+            title: "Batch size limit exceeded.",
+            detail: $"A maximum of {maxErrorBatchSize} error records per batch is allowed.",
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
     var normalized = commands
         .Select(c => c.RunId == runId ? c : c with { RunId = runId })
         .ToList();
 
     await errors.AddErrorsBatchAsync(normalized, cancellationToken);
 
-    foreach (var item in normalized)
+    if (normalized.Count > 0)
     {
-        EtlTelemetry.RecordError(
-            pipelineName: "unknown",
-            severity: item.Severity,
-            quarantine: item.Quarantine,
-            truncated: item.Truncated);
+        var run = await runs.GetByIdAsync(runId, cancellationToken);
+        var pipelineName = run?.PipelineName ?? "unknown";
+
+        foreach (var item in normalized)
+        {
+            EtlTelemetry.RecordError(
+                pipelineName: pipelineName,
+                severity: item.Severity,
+                quarantine: item.Quarantine,
+                truncated: item.Truncated);
+        }
     }
 
     return Results.Accepted($"/api/runs/{runId}/errors", new { count = normalized.Count });
